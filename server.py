@@ -137,6 +137,8 @@ def make_handler(data_dir: Path):
             self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
         def do_GET(self):
             parsed=urlparse(self.path);q=parse_qs(parsed.query)
+            if parsed.path=="/api/health":
+                return self.send_json({"ok":True,"service":"StrategyTester API","version":"1.0","server_time":int(time.time())})
             if parsed.path=="/api/status": return self.send_json(get_status(data_dir))
             if parsed.path=="/api/candles":
                 try: tf=max(1,min(240,int(q.get("timeframe",["1"])[0])));limit=max(1,min(5000,int(q.get("limit",["1200"])[0])))
