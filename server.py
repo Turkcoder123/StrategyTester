@@ -347,7 +347,7 @@ def make_handler(data_dir: Path):
         def log_message(self,fmt,*args): print("[HTTP] "+fmt%args,flush=True)
         def send_json(self,obj,status=200):
             body=json.dumps(obj).encode()
-self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers()
+            self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers()
             try:
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
