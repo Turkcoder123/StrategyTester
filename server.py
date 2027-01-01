@@ -69,7 +69,7 @@ def load_candles(data_dir: Path, limit=None):
                     if len(fields) < 6 or fields[0] == "timestamp":
                         continue
                     r = dict(zip(("timestamp", "open", "high", "low", "close", "volume"), fields[:6]))
-                t = dt.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+                t = dt.datetime.fromisoformat(r["timestamp"]).replace(tzinfo=UTC)
                 rows.append({"time": int(t.timestamp()), "open": float(r["open"]), "high": float(r["high"]), "low": float(r["low"]), "close": float(r["close"]), "volume": float(r["volume"])})
                 if remaining is not None:
                     remaining -= 1
@@ -77,7 +77,11 @@ def load_candles(data_dir: Path, limit=None):
                         break
             except (KeyError, ValueError, StopIteration):
                 continue
-    rows.sort(key=lambda x: x["time"])
+    if remaining is not None:
+        # Limited reads traverse newest files and rows first; reverse once instead of O(n log n) sorting.
+        rows.reverse()
+    else:
+        rows.sort(key=lambda x: x["time"])
     return rows
 
 def aggregate(rows, minutes):
@@ -343,7 +347,7 @@ def make_handler(data_dir: Path):
         def log_message(self,fmt,*args): print("[HTTP] "+fmt%args,flush=True)
         def send_json(self,obj,status=200):
             body=json.dumps(obj).encode()
-            self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+            self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers();\n            try: self.wfile.write(body)\n            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError): pass
         def do_GET(self):
             parsed=urlparse(self.path);q=parse_qs(parsed.query)
             if parsed.path=="/api/health":
