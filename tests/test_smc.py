@@ -1,4 +1,8 @@
 import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from strategytester.smc import analyze
 
@@ -20,7 +24,7 @@ class SMCTests(unittest.TestCase):
             self.candle(7, 15, 16, 13, 14),
             self.candle(8, 14, 16, 12, 15),
             self.candle(9, 15, 17, 14, 16),
-            self.candle(10, 16, 19, 15, 18),
+            self.candle(10, 16, 23, 19, 22),
         ]
         result = analyze(rows, swing_length=2)
         high_swings = [item for item in result["swings"] if item["kind"] == "high"]
