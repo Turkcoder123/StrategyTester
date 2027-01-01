@@ -47,8 +47,8 @@ def collect_xauusd(
         raise ValueError("start must be earlier than end")
     if tick_start >= end:
         raise ValueError("tick_start must be earlier than end")
-    if timeout <= 0 or tick_pause < 0 or not 1 <= tick_workers <= 32:
-        raise ValueError("timeout must be positive, tick_pause non-negative, and tick_workers between 1 and 32")
+    if timeout <= 0 or tick_pause < 0:
+        raise ValueError("timeout must be positive and tick_pause non-negative")
     if not 1 <= workers <= 16:
         raise ValueError("workers must be between 1 and 16")
 
