@@ -144,6 +144,10 @@ def poll_m1(data_dir: Path, minutes: float):
     from strategytester.data.dukascopy import run_once
     while True:
         try:
+            if not load_candles(data_dir):
+                print("[poller] No local M1 history yet; run python update_data.py --since YYYY-MM-DD first.")
+                time.sleep(max(30, minutes*60))
+                continue
             added=run_once(data_dir)
             print(f"[poller] M1 refresh: {added} new candles")
         except Exception as exc: print(f"[poller] refresh failed: {exc}")
