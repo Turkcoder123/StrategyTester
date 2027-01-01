@@ -50,8 +50,22 @@ def load_ticks(data_dir: Path, limit=2000):
                 except (KeyError,ValueError): continue
     return rows[-limit:]
 
+def tick_summary(data_dir: Path):
+    folder=data_dir/"xauusd"/"ticks"
+    count=0;first=last=None
+    files=sorted(folder.glob("xauusd_ticks_????-??.csv")) if folder.exists() else []
+    for path in files:
+        with path.open("r",encoding="utf-8",newline="") as f:
+            for row in csv.DictReader(f):
+                stamp=row.get("timestamp")
+                if stamp:
+                    count+=1
+                    first=first or stamp
+                    last=stamp
+    return {"rows":count,"first":first,"last":last,"files":len(files)}
+
 def get_status(data_dir: Path):
-    candles=load_candles(data_dir); ticks=load_ticks(data_dir, 1_000_000)
+    candles=load_candles(data_dir); ticks=tick_summary(data_dir)
     gaps=0; gap_examples=[]
     for a,b in zip(candles,candles[1:]):
         delta=b["time"]-a["time"]
@@ -60,7 +74,7 @@ def get_status(data_dir: Path):
         if 60 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
             gaps+=1
             if len(gap_examples)<100: gap_examples.append({"from":a["time"],"to":b["time"],"missing_minutes":max(1,delta//60-1)})
-    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":{"rows":len(ticks),"first":ticks[0]["time"] if ticks else None,"last":ticks[-1]["time"] if ticks else None,"files":len(list((data_dir/"xauusd"/"ticks").glob("xauusd_ticks_????-??.csv"))) if (data_dir/"xauusd"/"ticks").exists() else 0},"server_time":int(time.time()),"live_provider":"not_configured"}
+    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":ticks,"server_time":int(time.time()),"live_provider":"not_configured"}
 
 def repair_gaps(data_dir: Path, max_gaps=100):
     import sys
