@@ -1,6 +1,7 @@
 """Dukascopy historical XAU/USD tick downloader (BI5 archives)."""
 from __future__ import annotations
 import argparse, csv, datetime as dt, json, lzma, struct, sys, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
@@ -105,24 +106,48 @@ def store_rows(data_dir: Path, rows: Iterable[list]) -> int:
     return added
 
 def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
-                   timeout: float = 30.0, pause: float = 0.1) -> tuple[int, int]:
+                   timeout: float = 60.0, pause: float = 0.1,
+                   workers: int = 4) -> tuple[int, int]:
+    """Download hourly archives concurrently; CSV writes stay on the main thread."""
     if start >= end:
         raise ValueError("start must be earlier than end")
+    if workers < 1 or workers > 16:
+        raise ValueError("workers must be between 1 and 16")
     cursor = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     end = end.astimezone(UTC)
-    total_ticks = total_hours = 0
     lower, upper = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
-    while cursor < end:
-        rows = fetch_hour(cursor, timeout=timeout)
-        rows = [r for r in rows if lower <= r[0] < upper]
-        total_ticks += store_rows(data_dir, rows)
-        total_hours += 1
-        total_hours_expected = max(1, int((end - start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)).total_seconds() // 3600) + 1)
-        percent = min(100.0, total_hours / total_hours_expected * 100)
-        print(f"\\rDownloading tick archives: {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours | {total_ticks:,} new ticks | current {cursor:%Y-%m-%d %H:%M} UTC", end="", flush=True)
-        cursor += dt.timedelta(hours=1)
-        if pause:
-            time.sleep(pause)
+    total_hours_expected = max(
+        1, int((end - cursor).total_seconds() // 3600) + (1 if (end - cursor).total_seconds() % 3600 else 0)
+    )
+    total_hours = total_ticks = 0
+    print(f"\\n[TICKS] Starting {total_hours_expected:,} hourly archives with {workers} threads.", flush=True)
+
+    # Keep only a small batch in memory instead of queuing the entire history.
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="dukascopy-tick") as pool:
+        while cursor < end:
+            batch = []
+            for _ in range(workers * 4):
+                if cursor >= end:
+                    break
+                batch.append(cursor)
+                cursor += dt.timedelta(hours=1)
+
+            futures = {pool.submit(fetch_hour, hour, timeout): hour for hour in batch}
+            for future in as_completed(futures):
+                hour = futures[future]
+                rows = future.result()
+                rows = [r for r in rows if lower <= r[0] < upper]
+                total_ticks += store_rows(data_dir, rows)
+                total_hours += 1
+                percent = min(100.0, total_hours / total_hours_expected * 100)
+                print(
+                    f"\\r[TICKS] {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours "
+                    f"| {total_ticks:,} new ticks | completed {hour:%Y-%m-%d %H:%M} UTC",
+                    end="", flush=True,
+                )
+                if pause:
+                    time.sleep(pause)
+    print(flush=True)
     return total_hours, total_ticks
 
 def status(data_dir: Path) -> dict:
@@ -142,8 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--since", type=parse_date, help="UTC start date/time (required unless --status)")
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(UTC), help="UTC end; defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
-    parser.add_argument("--timeout", type=float, default=30.0)
-    parser.add_argument("--pause", type=float, default=0.1)
+    parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--pause", type=float, default=0.0)\n    parser.add_argument("--workers", type=int, default=4, help="parallel hourly downloads (1-16; default: 4)")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
     if args.status:
@@ -151,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.since is None:
         parser.error("--since is required; tick history can be very large")
-    if args.timeout <= 0 or args.pause < 0:
+    if args.timeout <= 0 or args.pause < 0 or not 1 <= args.workers <= 16:
         parser.error("--timeout must be positive and --pause cannot be negative")
     try:
         hours, ticks = download_range(args.data_dir, args.since, args.until, args.timeout, args.pause)
