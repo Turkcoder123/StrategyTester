@@ -135,3 +135,31 @@ curl -X POST http://127.0.0.1:8765/api/ticks \
 ```
 
 The tick ingest endpoint is a local adapter boundary, not a Dukascopy live connection. No live provider is configured by default; a separate authenticated/verified streaming provider adapter must POST ticks to this endpoint. The M1 background poller is polling, not a streaming feed, and actual update freshness depends on Dukascopy availability. Gap repair is best-effort and deliberately limits itself to short same-day weekday gaps; it does not infer missing weekend/session data. Run tests with `python -m unittest discover -s tests -v`.
+
+
+## Unified free XAUUSD data collection
+
+Use the collector to gather the main free historical Dukascopy datasets in one command:
+
+```bash
+python collect_data.py --since 2025-01-01
+```
+
+By default it incrementally downloads:
+- BID M1 OHLCV candles.
+- ASK M1 OHLCV candles, stored separately under `data/xauusd/ask/`.
+- Raw historical BID/ASK quote ticks, including Dukascopy's bid-volume and ask-volume fields, stored under `data/xauusd/ticks/`.
+
+The collector resumes each dataset from its latest locally stored timestamp, so rerunning the command does not intentionally redownload the full requested history. Tick history can be very large; use a shorter start range for the first download if storage or bandwidth is limited. To collect only the M1 BID/ASK candles:
+
+```bash
+python collect_data.py --since 2025-01-01 --no-ticks
+```
+
+Inspect the local inventory without making network requests:
+
+```bash
+python collect_data.py --status
+```
+
+The collector uses only Python's standard library and public Dukascopy endpoints; no paid service, API key, or third-party package is required. It does not scrape widgets or claim to provide historical sentiment, news, Level 2 depth, full time-and-sales, or centralized executed volume. Those datasets are not part of the available historical Dukascopy feed. Higher timeframes and derived scalping metrics (spread, mid-price, tick rate, relative activity and range/tick bars) should be calculated locally from the downloaded base data rather than stored as duplicate source data.
