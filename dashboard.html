@@ -35,7 +35,7 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <script>
 (()=>{
 const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
-let candles=[],tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null,lastTouchTap=0,touchTapStart=null;
+let candles=[],tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshQueued=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null,lastTouchTap=0,touchTapStart=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
@@ -68,10 +68,15 @@ function draw(){
 }
 function tfLabel(v){return v>=60?(v/60)+'h':v+'m'}
 async function refresh(){
- if(refreshing)return;refreshing=true;
- try{const data=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=data.candles||[];$('state').textContent=candles.length?'CONNECTED':'NO DATA';$('state').className=candles.length?'online':'error';if(follow)offset=0;draw()}
- catch(e){$('state').textContent='OFFLINE';$('state').className='error'}
- finally{refreshing=false}
+ if(refreshing){refreshQueued=true;return}refreshing=true;
+ const requestedTf=tf;
+ try{
+  const data=await api('/api/candles?timeframe='+requestedTf+'&limit=5000');
+  // Ignore an older response if the user selected another timeframe while it was loading.
+  if(requestedTf===tf){candles=data.candles||[];$('state').textContent=candles.length?'CONNECTED':'NO DATA';$('state').className=candles.length?'online':'error';if(follow)offset=0;draw()}
+ }
+ catch(e){if(requestedTf===tf){$('state').textContent='OFFLINE';$('state').className='error'}}
+ finally{refreshing=false;if(refreshQueued){refreshQueued=false;refresh()}}
 }
 function setTimeframe(value){tf=value;document.querySelectorAll('.tf').forEach(b=>b.classList.toggle('active',+b.dataset.tf===tf));offset=0;refresh()}
 document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',()=>setTimeframe(+b.dataset.tf)));
