@@ -278,78 +278,105 @@ def _data_signature(data_dir: Path):
     return tuple(signatures)
 
 
-# Precomputed candle cache: one source scan builds every dashboard timeframe.
+# Precomputed candle cache. Rebuilds happen off the HTTP request path.
 CACHE_TIMEFRAMES = (1, 5, 15, 30, 60, 240)
 _CANDLE_CACHE = {}
 _CANDLE_CACHE_SIGNATURE = None
 _CANDLE_CACHE_DIR = None
 _CANDLE_CACHE_LOCK = threading.RLock()
+_CANDLE_CACHE_JOBS = set()
 
 
 def _cache_file(data_dir: Path):
     return data_dir / ".cache" / "timeframes.pkl"
 
 
+def rebuild_candle_cache(data_dir: Path):
+    """Build all supported timeframes and atomically publish RAM/disk snapshots."""
+    global _CANDLE_CACHE, _CANDLE_CACHE_SIGNATURE, _CANDLE_CACHE_DIR
+    cache_dir = str(data_dir.resolve())
+    signature = _data_signature(data_dir)
+    started = time.perf_counter()
+    source = load_candles(data_dir)
+    timeframes = {tf: aggregate(source, tf) for tf in CACHE_TIMEFRAMES}
+    # Publish a complete snapshot in one short critical section.
+    with _CANDLE_CACHE_LOCK:
+        _CANDLE_CACHE = timeframes
+        _CANDLE_CACHE_DIR = cache_dir
+        _CANDLE_CACHE_SIGNATURE = signature
+    disk_cache = _cache_file(data_dir)
+    disk_cache.parent.mkdir(parents=True, exist_ok=True)
+    temporary = disk_cache.with_suffix(".tmp")
+    try:
+        with temporary.open("wb") as handle:
+            pickle.dump({"signature": signature, "timeframes": timeframes},
+                        handle, protocol=pickle.HIGHEST_PROTOCOL)
+        temporary.replace(disk_cache)
+    except OSError as exc:
+        print(f"[CACHE] disk cache write skipped: {exc}", flush=True)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+    elapsed = (time.perf_counter() - started) * 1000
+    print(f"[CACHE] rebuilt {len(source):,} M1 candles across {len(timeframes)} timeframes in {elapsed:.1f} ms", flush=True)
+    return {tf: len(rows) for tf, rows in timeframes.items()}
+
+
+def _background_cache_refresh(data_dir: Path, cache_key: str):
+    try:
+        # Prefer a valid disk snapshot when available; otherwise build from source CSV.
+        signature = _data_signature(data_dir)
+        disk_cache = _cache_file(data_dir)
+        try:
+            with disk_cache.open("rb") as handle:
+                candidate = pickle.load(handle)
+            loaded = candidate.get("timeframes") if candidate.get("signature") == signature else None
+        except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
+            loaded = None
+        if loaded is not None:
+            global _CANDLE_CACHE, _CANDLE_CACHE_SIGNATURE, _CANDLE_CACHE_DIR
+            with _CANDLE_CACHE_LOCK:
+                _CANDLE_CACHE = loaded
+                _CANDLE_CACHE_DIR = cache_key
+                _CANDLE_CACHE_SIGNATURE = signature
+            print("[CACHE] loaded disk snapshot into RAM", flush=True)
+        else:
+            rebuild_candle_cache(data_dir)
+    except Exception as exc:
+        print(f"[CACHE] background refresh failed: {exc}", flush=True)
+    finally:
+        with _CANDLE_CACHE_LOCK:
+            _CANDLE_CACHE_JOBS.discard(cache_key)
+
+
 def get_cached_candles(data_dir: Path, minutes: int):
-    """Return pre-aggregated candles from RAM; rebuild only when source CSVs change."""
+    """Return the last ready snapshot immediately; refresh stale/missing cache asynchronously."""
     global _CANDLE_CACHE, _CANDLE_CACHE_SIGNATURE, _CANDLE_CACHE_DIR
     cache_dir = str(data_dir.resolve())
     signature = _data_signature(data_dir)
     with _CANDLE_CACHE_LOCK:
-        if (_CANDLE_CACHE_DIR == cache_dir and
-                _CANDLE_CACHE_SIGNATURE == signature and
-                minutes in _CANDLE_CACHE):
+        same_dir = _CANDLE_CACHE_DIR == cache_dir
+        ready = same_dir and _CANDLE_CACHE_SIGNATURE == signature
+        if ready and minutes in _CANDLE_CACHE:
             return _CANDLE_CACHE[minutes]
-
-        disk_cache = _cache_file(data_dir)
-        if _CANDLE_CACHE_DIR != cache_dir or _CANDLE_CACHE_SIGNATURE != signature:
-            loaded = None
-            try:
-                with disk_cache.open("rb") as handle:
-                    candidate = pickle.load(handle)
-                if candidate.get("signature") == signature:
-                    loaded = candidate.get("timeframes")
-            except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
-                loaded = None
-            if loaded is not None:
-                _CANDLE_CACHE = loaded
-                _CANDLE_CACHE_DIR = cache_dir
-                _CANDLE_CACHE_SIGNATURE = signature
-            else:
-                started = time.perf_counter()
-                source = load_candles(data_dir)
-                _CANDLE_CACHE = {tf: aggregate(source, tf) for tf in CACHE_TIMEFRAMES}
-                _CANDLE_CACHE_DIR = cache_dir
-                _CANDLE_CACHE_SIGNATURE = signature
-                disk_cache.parent.mkdir(parents=True, exist_ok=True)
-                temporary = disk_cache.with_suffix(".tmp")
-                try:
-                    with temporary.open("wb") as handle:
-                        pickle.dump({"signature": signature, "timeframes": _CANDLE_CACHE},
-                                    handle, protocol=pickle.HIGHEST_PROTOCOL)
-                    temporary.replace(disk_cache)
-                except OSError as exc:
-                    print(f"[CACHE] disk cache write skipped: {exc}", flush=True)
-                    try:
-                        temporary.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-                elapsed = (time.perf_counter() - started) * 1000
-                print(f"[CACHE] built {len(source):,} M1 candles across {len(_CANDLE_CACHE)} timeframes in {elapsed:.1f} ms", flush=True)
-
-        if minutes not in _CANDLE_CACHE:
-            # Keep support for custom API timeframes without rebuilding source data.
-            source = _CANDLE_CACHE.get(1)
-            if source is None:
-                source = load_candles(data_dir)
-            _CANDLE_CACHE[minutes] = aggregate(source, minutes)
-        return _CANDLE_CACHE[minutes]
+        # Preserve last good data while a changed archive is being indexed.
+        stale = _CANDLE_CACHE.get(minutes, []) if same_dir else []
+        if cache_dir not in _CANDLE_CACHE_JOBS:
+            _CANDLE_CACHE_JOBS.add(cache_dir)
+            threading.Thread(target=_background_cache_refresh,
+                             args=(data_dir, cache_dir),
+                             name="candle-cache-refresh", daemon=True).start()
+        return stale
 
 
 def warm_candle_cache(data_dir: Path):
     try:
-        get_cached_candles(data_dir, 1)
-        print("[CACHE] candle cache ready", flush=True)
+        rows = get_cached_candles(data_dir, 1)
+        if rows:
+            print("[CACHE] candle cache ready", flush=True)
+        else:
+            print("[CACHE] warmup scheduled in background; HTTP requests remain non-blocking", flush=True)
     except Exception as exc:
         print(f"[CACHE] warmup failed: {exc}", flush=True)
 
