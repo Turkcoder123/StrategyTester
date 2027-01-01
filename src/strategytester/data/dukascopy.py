@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 BASE_URL = "https://freeserv.dukascopy.com/2.0/index.php"
 INSTRUMENT = "XAU/USD"
@@ -129,13 +129,15 @@ def fetch_page(start_ms: int, side: str = "B", timeout: float = 20.0,
 
 
 def fetch_range(start: dt.datetime, end: dt.datetime, side: str = "B",
-                timeout: float = 20.0) -> list[list]:
+                timeout: float = 20.0,
+                progress: Callable[[dt.datetime, dt.datetime, int, int], None] | None = None) -> list[list]:
     """Fetch candles in [start, end), paging forward without duplicates."""
     start_ms = int(start.timestamp() * 1000)
     end_ms = int(end.timestamp() * 1000)
     cursor = start_ms
     seen: set[int] = set()
     result: list[list] = []
+    total_pages = 0
 
     while cursor < end_ms:
         rows = fetch_page(cursor, side=side, timeout=timeout)
@@ -148,6 +150,9 @@ def fetch_range(start: dt.datetime, end: dt.datetime, side: str = "B",
             if start_ms <= stamp < end_ms and stamp not in seen:
                 seen.add(stamp)
                 result.append(row)
+        total_pages += 1
+        if progress:
+            progress(dt.datetime.fromtimestamp(min(newest + 60_000, end_ms) / 1000, UTC), end, len(result), total_pages)
         if newest < cursor or newest == cursor:
             break
         cursor = newest + 60_000
@@ -243,7 +248,14 @@ def run_once(data_dir: Path, since: dt.datetime | None = None,
     end = utc_now_minute()
     if start >= end:
         return 0
-    rows = fetch_range(start, end, side=side, timeout=timeout)
+    def show_progress(current: dt.datetime, target: dt.datetime, fetched: int, pages: int) -> None:
+        total_seconds = max(1.0, (target - start).total_seconds())
+        done_seconds = max(0.0, min(total_seconds, (current - start).total_seconds()))
+        percent = min(100.0, done_seconds / total_seconds * 100)
+        print(f"\\rDownloading BID/ASK M1: {percent:6.2f}% | {current:%Y-%m-%d %H:%M} / {target:%Y-%m-%d %H:%M} UTC | {fetched:,} candles fetched | page {pages}", end="", flush=True)
+    rows = fetch_range(start, end, side=side, timeout=timeout, progress=show_progress)
+    if rows:
+        print(flush=True)
     return store_rows(data_dir, rows, side)
 
 
