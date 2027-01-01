@@ -177,9 +177,12 @@ def poll_m1(data_dir: Path, minutes: float):
                 time.sleep(max(30, minutes*60))
                 continue
             set_progress(active=True,stage="downloading",percent=0.0,current=None,target=None,fetched=0,pages=0,message="Downloading M1 candles")
+            existing=load_candles(data_dir)
+            progress_start=(dt.datetime.fromtimestamp(existing[-1]["time"],UTC)+dt.timedelta(minutes=1)) if existing else dt.datetime.now(UTC).replace(second=0,microsecond=0)
             def report(current,target,fetched,pages):
-                total=max(1.0,(target-(dt.datetime.fromtimestamp(load_candles(data_dir)[0]["time"],UTC) if load_candles(data_dir) else current)).total_seconds())
-                set_progress(active=True,stage="downloading",percent=min(100.0,max(0.0,(current.timestamp()-(target.timestamp()-total))/total*100)),current=current.isoformat(),target=target.isoformat(),fetched=fetched,pages=pages,message="Downloading M1 candles")
+                total=max(1.0,(target-progress_start).total_seconds())
+                percent=min(100.0,max(0.0,(current-progress_start).total_seconds()/total*100))
+                set_progress(active=True,stage="downloading",percent=percent,current=current.isoformat(),target=target.isoformat(),fetched=fetched,pages=pages,message=f"{fetched:,} candles fetched · page {pages}")
             added=run_once(data_dir,progress=report)
             set_progress(active=False,stage="complete",percent=100.0,message=f"Completed: {added:,} new candles stored")
             print(f"[poller] M1 refresh: {added} new candles")
