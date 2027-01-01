@@ -339,7 +339,10 @@ def get_cached_candles(data_dir: Path, minutes: int):
 
         if minutes not in _CANDLE_CACHE:
             # Keep support for custom API timeframes without rebuilding source data.
-            _CANDLE_CACHE[minutes] = aggregate(_CANDLE_CACHE.get(1, load_candles(data_dir)), minutes)
+            source = _CANDLE_CACHE.get(1)
+            if source is None:
+                source = load_candles(data_dir)
+            _CANDLE_CACHE[minutes] = aggregate(source, minutes)
         return _CANDLE_CACHE[minutes]
 
 
