@@ -117,17 +117,60 @@ def tick_summary(data_dir: Path):
                     last=stamp
     return {"rows":count,"first":first,"last":last,"files":len(files)}
 
+_STATUS_CACHE = {}
+_STATUS_CACHE_LOCK = threading.Lock()
+
+
+def _data_signature(data_dir: Path):
+    folder = data_dir / "xauusd"
+    paths = list(folder.glob("xauusd_1m_????-??.csv")) + list((folder / "ticks").glob("xauusd_ticks_????-??.csv"))
+    return tuple((str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(paths) if p.exists())
+
+
+def _candle_status(data_dir: Path):
+    folder = data_dir / "xauusd"
+    files = sorted(folder.glob("xauusd_1m_????-??.csv")) if folder.exists() else []
+    count = gaps = 0
+    first = last = previous = None
+    examples = []
+    for path in files:
+        with path.open("r", encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                try:
+                    stamp = int(dt.datetime.strptime(row["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp())
+                except (KeyError, ValueError):
+                    continue
+                count += 1
+                first = stamp if first is None else first
+                if previous is not None:
+                    delta = stamp - previous
+                    ta = dt.datetime.fromtimestamp(previous, UTC)
+                    tb = dt.datetime.fromtimestamp(stamp, UTC)
+                    if 60 < delta < 6 * 3600 and ta.date() == tb.date() and ta.weekday() < 5:
+                        gaps += 1
+                        if len(examples) < 100:
+                            examples.append({"from": previous, "to": stamp, "missing_minutes": max(1, delta // 60 - 1)})
+                previous = stamp
+                last = stamp
+    return {"rows": count, "first": first, "last": last, "files": len(files), "gaps": gaps, "gap_examples": examples}
+
+
 def get_status(data_dir: Path):
-    candles=load_candles(data_dir); ticks=tick_summary(data_dir)
-    gaps=0; gap_examples=[]
-    for a,b in zip(candles,candles[1:]):
-        delta=b["time"]-a["time"]
-        # Ignore overnight/weekend/session gaps; report only short intraday holes.
-        ta=dt.datetime.fromtimestamp(a["time"],UTC);tb=dt.datetime.fromtimestamp(b["time"],UTC)
-        if 60 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
-            gaps+=1
-            if len(gap_examples)<100: gap_examples.append({"from":a["time"],"to":b["time"],"missing_minutes":max(1,delta//60-1)})
-    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":ticks,"server_time":int(time.time()),"live_provider":"not_configured","update_progress":progress_snapshot()}
+    signature = _data_signature(data_dir)
+    with _STATUS_CACHE_LOCK:
+        cached = _STATUS_CACHE.get(str(data_dir.resolve()))
+        if cached and cached[0] == signature:
+            result = dict(cached[1])
+            result["server_time"] = int(time.time())
+            result["update_progress"] = progress_snapshot()
+            return result
+    m1 = _candle_status(data_dir)
+    ticks = tick_summary(data_dir)
+    result = {"m1": m1, "ticks": ticks, "server_time": int(time.time()),
+              "live_provider": "not_configured", "update_progress": progress_snapshot()}
+    with _STATUS_CACHE_LOCK:
+        _STATUS_CACHE[str(data_dir.resolve())] = (signature, result)
+    return result
 
 def repair_gaps(data_dir: Path, max_gaps=100):
     import sys
