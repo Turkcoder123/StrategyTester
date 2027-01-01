@@ -81,9 +81,17 @@ function draw(){
  ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){let idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d)ctx.fillText(fmtTime(d.time),left+idx*step-12,h-8)}
  $('rangeLabel').textContent=data.length+' visible / '+candles.length+' loaded · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
 }
+async function refreshStatus(){
+ try{
+  const next=await api('/api/status');
+  if(!next.status_pending){status=next;updateMetrics();draw();}
+  else if(!status){status=next;updateMetrics();}
+ }catch(e){log('Status temporarily unavailable: '+e.message,'warning');}
+}
 async function refresh(){
- if(refreshing){log('Refresh skipped: previous request is still running.','warning');return}
- refreshing=true;const started=Date.now();log('Connection check started: GET /api/health');
+ if(refreshing)return;
+ refreshing=true;
+ log('Connection check started: GET /api/health');
  $('connectionBadge').innerHTML='<span class="dot"></span>CONNECTING TO LOCAL API';$('connectionBadge').className='pill demo';
  try{
   const health=await api('/api/health');log('API reachable · '+health.service+' · '+health.version,'success');
@@ -91,14 +99,20 @@ async function refresh(){
   const c=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=c.candles||[];log('M1 candles received: '+candles.length.toLocaleString(),'success');
   log('Requesting latest stored ticks…');
   const t=await api('/api/ticks?limit=2000');ticks=t.ticks||[];log('Tick rows received: '+ticks.length.toLocaleString(),'success');
-  log('Requesting data status and update progress…');
-  status=await api('/api/status');log('Status received · '+(status.m1?.rows||0).toLocaleString()+' M1 rows · '+(status.ticks?.rows||0).toLocaleString()+' ticks · '+(Date.now()-started)+' ms','success');
-  if($('autoscroll').checked)offset=0;updateMetrics();draw();lastFetch=Date.now();
+  await refreshStatus();
+  if($('autoscroll').checked)offset=0;
+  updateMetrics();draw();lastFetch=Date.now();
  }catch(e){
-  log('Connection/data request failed: '+e.message,'error');$('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('connectionBadge').className='pill';$('chartSubtitle').textContent='Local API error: '+e.message;$('histStatus').textContent='API unavailable';draw()
+  log('Connection/data request failed: '+e.message,'error');
+  $('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('connectionBadge').className='pill';
+  $('histStatus').textContent='API unavailable';draw();
  }finally{refreshing=false}
 }
-function schedule(){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(playing)refresh()},Math.max(1000,6000/speed))}
+function schedule(){
+ if(refreshTimer)clearTimeout(refreshTimer);
+ const tick=async()=>{if(playing&&!refreshing)await refresh();refreshTimer=setTimeout(tick,Math.max(3000,6000/speed));};
+ refreshTimer=setTimeout(tick,Math.max(3000,6000/speed));
+}
 wrap.addEventListener('pointerdown',e=>{drag={x:e.clientX,offset};wrap.setPointerCapture(e.pointerId)});
 wrap.addEventListener('pointermove',e=>{if(drag){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/Math.max(3,zoom/8))));$('autoscroll').checked=false;draw()}});
 wrap.addEventListener('pointerup',()=>drag=null);wrap.addEventListener('pointercancel',()=>drag=null);
@@ -111,6 +125,6 @@ $('repair').addEventListener('click',async()=>{log('User requested M1 gap repair
 document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;offset=0;log('Timeframe changed to '+tf+'m');await refresh()}));
 function clock(){$('clock').textContent=new Date().toISOString().slice(11,19)}
 $('clearLogs').addEventListener('click',()=>{$('logList').innerHTML='';log('Log cleared by user')});
-clock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();window.addEventListener('resize',resize);
+clock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();setInterval(()=>{if(!refreshing)refreshStatus()},5000);window.addEventListener('resize',resize);
 })();
 </script></body></html>
