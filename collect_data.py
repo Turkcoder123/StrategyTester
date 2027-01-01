@@ -33,7 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-ticks", action="store_true",
                         help="download BID/ASK M1 only; tick history can be very large")
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--tick-pause", type=float, default=0.0)\n    parser.add_argument("--workers", type=int, default=4, help="parallel tick downloads (1-16; default: 4)")
+    parser.add_argument("--tick-pause", type=float, default=0.0)
+    parser.add_argument("--workers", type=int, default=4, help="parallel tick downloads (1-16; default: 4)")
     parser.add_argument("--status", action="store_true",
                         help="show current local XAUUSD data inventory without downloading")
     args = parser.parse_args(argv)
