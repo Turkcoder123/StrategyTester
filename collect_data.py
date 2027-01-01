@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-ticks", action="store_true",
                         help="download BID/ASK M1 only; tick history can be very large")
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--tick-pause", type=float, default=0.1)
+    parser.add_argument("--tick-pause", type=float, default=0.0)\n    parser.add_argument("--workers", type=int, default=4, help="parallel tick downloads (1-16; default: 4)")
     parser.add_argument("--status", action="store_true",
                         help="show current local XAUUSD data inventory without downloading")
     args = parser.parse_args(argv)
@@ -47,14 +47,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.since is None:
         parser.error("--since is required; historical tick data can be very large")
-    if args.timeout <= 0 or args.tick_pause < 0:
+    if args.timeout <= 0 or args.tick_pause < 0 or not 1 <= args.workers <= 16:
         parser.error("--timeout must be positive and --tick-pause cannot be negative")
     try:
         report = collect_xauusd(
             args.data_dir, args.since, args.until,
             include_ticks=not args.no_ticks,
             tick_start=args.tick_since,
-            timeout=args.timeout, tick_pause=args.tick_pause,
+            timeout=args.timeout, tick_pause=args.tick_pause, workers=args.workers,
         )
         print("\n" + json.dumps(report, indent=2))
         return 0
