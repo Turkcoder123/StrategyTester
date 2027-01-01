@@ -20,6 +20,8 @@ class DashboardApiTests(unittest.TestCase):
                 w.writerow(("2027-01-01 10:01:00", 11, 13, 10, 12, 4))
                 w.writerow(("2027-01-01 10:02:00", 12, 14, 11, 13, 5))
             rows = server.load_candles(Path(temp))
+            tail = server.load_candles(Path(temp), limit=2)
+            self.assertEqual([row["time"] for row in tail], [row["time"] for row in rows[-2:]])
             bars = server.aggregate(rows, 2)
             self.assertEqual(len(bars), 2)
             self.assertEqual(bars[0]["open"], 10)
