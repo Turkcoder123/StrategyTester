@@ -16,7 +16,7 @@
 @media(max-width:430px){.chart-wrap{height:310px}.metric strong{font-size:18px}.hint{width:100%;margin:0}}
 </style></head>
 <body><main class="app">
-<header class="top"><div class="brand"><div class="mark">ST</div><div><h1>StrategyTester</h1><div class="sub">XAUUSD · Market data monitor</div></div></div><div class="topright"><span class="pill demo"><span class="dot"></span>DEMO MODE · NOT LIVE DATA</span><span class="pill">UTC <b id="clock">--:--:--</b></span></div></header>
+<header class="top"><div class="brand"><div class="mark">ST</div><div><h1>StrategyTester</h1><div class="sub">XAUUSD · Market data monitor</div></div></div><div class="topright"><span class="pill demo" id="connectionBadge"><span class="dot"></span>CONNECTING TO LOCAL API</span><span class="pill">UTC <b id="clock">--:--:--</b></span></div></header>
 <section class="metrics">
 <div class="metric"><div class="label">LAST PRICE · BID</div><strong id="lastPrice">2,650.42</strong></div><div class="metric"><div class="label">SPREAD</div><strong id="spread">0.28</strong></div><div class="metric"><div class="label">SESSION CHANGE</div><strong class="positive" id="change">+0.42%</strong></div><div class="metric"><div class="label">VISIBLE TICKS</div><strong id="tickCount">1,284</strong></div>
 </section>
@@ -26,43 +26,66 @@
 <div class="layer"><div><h3>03 · Recovery & backfill</h3><p>Gap detection, reconnect and missing-range repair</p></div><span class="status">NOT IMPLEMENTED</span></div>
 </section>
 <section class="panel">
-<div class="chart-head"><div><div class="instrument"><h2>XAU / USD</h2><span class="tag">SPOT GOLD</span></div><div class="sub">Candlestick chart · simulated market movement</div></div><div class="controls"><button class="btn active tf" data-tf="1">1m</button><button class="btn tf" data-tf="5">5m</button><button class="btn tf" data-tf="15">15m</button><button class="btn" id="reset">Reset view</button><button class="btn primary" id="play">Ⅱ Pause</button></div></div>
+<div class="chart-head"><div><div class="instrument"><h2>XAU / USD</h2><span class="tag">SPOT GOLD</span></div><div class="sub" id="chartSubtitle">Loading local XAUUSD CSV data…</div></div><div class="controls"><button class="btn active tf" data-tf="1">1m</button><button class="btn tf" data-tf="5">5m</button><button class="btn tf" data-tf="15">15m</button><button class="btn" id="reset">Reset view</button><button class="btn" id="repair">Repair gaps</button><button class="btn primary" id="play">Ⅱ Auto refresh</button></div></div>
 <div class="chart-wrap" id="chartWrap"><canvas id="chart"></canvas></div>
 <div class="toolbar"><div class="control">Zoom <input id="zoom" type="range" min="35" max="150" value="85"><output id="zoomOut">85%</output></div><div class="control">Playback speed <input id="speed" type="range" min="1" max="10" value="3"><output id="speedOut">3×</output></div><div class="control"><input id="autoscroll" type="checkbox" checked> Auto-follow</div><div class="hint">Drag to pan · Wheel to zoom · Touch supported</div></div>
-<div class="chart-foot"><span>Rendered locally · Demo OHLC stream</span><span id="rangeLabel">Showing latest candles</span></div>
+<div class="chart-foot"><span>Local Python API · UTC timestamps</span><span id="rangeLabel">Showing latest candles</span></div>
 </section>
 <section class="bottom">
-<div class="panel info"><h3>Data pipeline status</h3><div class="feedrow"><span>Historical M1 / tick downloader</span><span>Available · manual / scheduled polling</span></div><div class="feedrow"><span>Live bid / ask stream</span><span>Requires live provider integration</span></div><div class="feedrow"><span>Gap detection & recovery</span><span>Planned · no automatic repair yet</span></div></div>
-<div class="panel info"><h3>Data integrity note</h3><p>This page currently uses generated demo candles. It does not read your CSV files and does not connect to Dukascopy live prices. Dukascopy bid/ask quote volume is not centralized exchange trade volume or full order-book depth.</p></div>
+<div class="panel info"><h3>Data pipeline status</h3><div class="feedrow"><span>Historical M1 / tick archive</span><span id="histStatus">Checking local files…</span></div><div class="feedrow"><span>Live bid / ask ingest endpoint</span><span id="liveStatus">No provider connected</span></div><div class="feedrow"><span>Intraday M1 gap detection / repair</span><span id="recoveryStatus">Checking…</span></div></div>
+<div class="panel info"><h3>Data integrity note</h3><p>Chart reads local M1 CSV files through the Python API. Historical tick files supply bid/ask and spread information. Live ingest accepts provider-pushed ticks, but no external live provider is configured by default. Dukascopy quote-side volume is not centralized exchange trade volume or full order-book depth.</p></div>
 </section></main>
 <script>
 (()=> {
-const canvas=document.getElementById('chart'),ctx=canvas.getContext('2d'),wrap=document.getElementById('chartWrap');
-const $=id=>document.getElementById(id);let candles=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,last=2650.42,vol=0;
-const rand=(a,b)=>a+Math.random()*(b-a);
-function seed(){candles=[];let p=2643;for(let i=0;i<260;i++){let o=p,c=o+rand(-1.65,1.65),h=Math.max(o,c)+rand(.08,.8),l=Math.min(o,c)-rand(.08,.8);candles.push({o,h,l,c,v:rand(12,110),t:Date.now()-(260-i)*60000});p=c}last=p;offset=0}
-function add(){let p=candles.at(-1).c,o=p,c=o+rand(-.72,.72);candles.push({o,h:Math.max(o,c)+rand(.05,.35),l:Math.min(o,c)-rand(.05,.35),c,v:rand(10,100),t:Date.now()});if(candles.length>600)candles.shift();last=c;if($('autoscroll').checked)offset=0;updateMetrics();draw()}
-function updateMetrics(){$('lastPrice').textContent=last.toFixed(2);$('spread').textContent=rand(.18,.36).toFixed(2);let ch=(last-2643)/2643*100;$('change').textContent=(ch>=0?'+':'')+ch.toFixed(2)+'%';$('change').className=ch>=0?'positive':'negative';$('tickCount').textContent=(1284+candles.length-260).toLocaleString()}
-function resize(){let dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
-function draw(){let w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);let left=64,right=62,top=18,bottom=30,volH=55,chartBottom=h-bottom-volH,chartH=chartBottom-top;let step=Math.max(3,Math.min(18,zoom/8)),visible=Math.floor((w-left-right)/step),end=Math.max(1,candles.length-offset*tf),start=Math.max(0,end-visible*tf),raw=candles.slice(start,end),data=[];for(let i=0;i<raw.length;i+=tf){let g=raw.slice(i,i+tf);if(!g.length)continue;data.push({o:g[0].o,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),c:g[g.length-1].c,v:g.reduce((s,x)=>s+x.v,0),t:g[0].t})}if(!data.length)return;let min=Math.min(...data.map(x=>x.l)),max=Math.max(...data.map(x=>x.h)),pad=(max-min)*.09||1;min-=pad;max+=pad;let y=p=>top+(max-p)/(max-min)*chartH;
-ctx.font='10px system-ui';ctx.strokeStyle='#202b38';ctx.fillStyle='#8090a4';ctx.lineWidth=1;
-for(let i=0;i<=5;i++){let yy=top+i*chartH/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();let val=max-i*(max-min)/5;ctx.fillText(val.toFixed(2),w-right+7,yy+3)}
-for(let i=0;i<=4;i++){let xx=left+i*(w-left-right)/4;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,chartBottom);ctx.stroke()}
-data.forEach((d,i)=>{let x=left+i*step+step/2,up=d.c>=d.o,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y(d.h));ctx.lineTo(x,y(d.l));ctx.stroke();let bw=Math.max(2,step*.62),yy=y(Math.max(d.o,d.c)),bh=Math.max(1,Math.abs(y(d.o)-y(d.c)));ctx.fillRect(x-bw/2,yy,bw,bh);let vh=d.v/120*volH;ctx.globalAlpha=.45;ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw,vh);ctx.globalAlpha=1});
-let ly=y(data.at(-1).c);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,60,18);ctx.fillStyle='#111';ctx.fillText(data.at(-1).c.toFixed(2),w-right+4,ly+3);
-ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){let idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d){let date=new Date(d.t);ctx.fillText(date.toISOString().slice(11,16),left+idx*step-12,h-8)}}$('rangeLabel').textContent=data.length+' candles · '+tf+'m interval · drag / wheel to navigate';
+const $=id=>document.getElementById(id),canvas=$('chart'),ctx=canvas.getContext('2d'),wrap=$('chartWrap');
+let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null;
+const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
+async function api(path,opts){const r=await fetch(path,opts);if(!r.ok)throw new Error((await r.text()).slice(0,180));return r.json()}
+function resize(){const dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
+function updateMetrics(){
+ const last=candles.at(-1),first=candles[0],tick=ticks.at(-1);
+ $('lastPrice').textContent=last?last.close.toFixed(2):'—';
+ $('spread').textContent=tick?(tick.ask-tick.bid).toFixed(3):'—';
+ let dayRows=candles.filter(x=>last&&new Date(x.time*1000).toISOString().slice(0,10)===new Date(last.time*1000).toISOString().slice(0,10));
+ let base=dayRows[0]?.open||first?.open,change=last&&base?((last.close-base)/base*100):null;
+ $('change').textContent=change===null?'—':(change>=0?'+':'')+change.toFixed(2)+'%';$('change').className=change===null?'':change>=0?'positive':'negative';
+ $('tickCount').textContent=status?.ticks?.rows?.toLocaleString?.()??ticks.length.toLocaleString();
+ const badge=$('connectionBadge');badge.innerHTML='<span class="dot"></span>'+(candles.length?'LOCAL DATA CONNECTED':'WAITING FOR DATA');badge.className='pill '+(candles.length?'':'demo');
+ $('chartSubtitle').textContent=candles.length?'Dukascopy M1 CSV · '+tf+' minute aggregation · '+candles.length.toLocaleString()+' loaded candles':'No M1 CSV data found. Run the downloader, then refresh.';
+ $('histStatus').textContent=status?status.m1.rows.toLocaleString()+' M1 · '+status.ticks.rows.toLocaleString()+' ticks':'Unavailable';
+ $('liveStatus').textContent=status?.live_provider==='not_configured'?'Ingest endpoint ready · provider not configured':'Unknown';
+ $('recoveryStatus').textContent=status?status.m1.gaps+' candidate gaps detected':'Unavailable';
 }
-function pointerX(e){return e.clientX-wrap.getBoundingClientRect().left}
+function draw(){
+ const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
+ const left=64,right=62,top=18,bottom=30,volH=55,chartBottom=h-bottom-volH,chartH=chartBottom-top;
+ const step=Math.max(3,Math.min(18,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
+ ctx.font='10px system-ui';ctx.strokeStyle='#202b38';ctx.fillStyle='#8090a4';ctx.lineWidth=1;
+ if(!data.length){ctx.fillStyle='#8493a7';ctx.font='13px system-ui';ctx.fillText('No local candle data. Start server.py and download M1 history.',left+12,h/2);$('rangeLabel').textContent='No data';return}
+ let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.09||.5;min-=pad;max+=pad;const y=p=>top+(max-p)/(max-min)*chartH;
+ for(let i=0;i<=5;i++){let yy=top+i*chartH/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText((max-i*(max-min)/5).toFixed(2),w-right+7,yy+3)}
+ for(let i=0;i<=4;i++){let xx=left+i*(w-left-right)/4;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,chartBottom);ctx.stroke()}
+ data.forEach((d,i)=>{let x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();let bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);let vh=Math.min(volH,d.volume/(Math.max(...data.map(z=>z.volume))||1)*volH);ctx.globalAlpha=.42;ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw,vh);ctx.globalAlpha=1});
+ const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,60,18);ctx.fillStyle='#111';ctx.fillText(last.close.toFixed(2),w-right+4,ly+3);
+ ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){let idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d)ctx.fillText(fmtTime(d.time),left+idx*step-12,h-8)}
+ $('rangeLabel').textContent=data.length+' visible / '+candles.length+' loaded · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
+}
+async function refresh(){
+ try{const [c,t,s]=await Promise.all([api('/api/candles?timeframe='+tf+'&limit=5000'),api('/api/ticks?limit=2000'),api('/api/status')]);candles=c.candles;ticks=t.ticks;status=s;if($('autoscroll').checked)offset=0;updateMetrics();draw();lastFetch=Date.now()}
+ catch(e){$('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('chartSubtitle').textContent='Cannot reach local Python API: '+e.message;$('histStatus').textContent='API unavailable';draw()}
+}
+function schedule(){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(playing)refresh()},Math.max(1000,6000/speed))}
 wrap.addEventListener('pointerdown',e=>{drag={x:e.clientX,offset};wrap.setPointerCapture(e.pointerId)});
-wrap.addEventListener('pointermove',e=>{if(drag){let step=Math.max(3,zoom/8);offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/step)));$('autoscroll').checked=false;draw()}});
+wrap.addEventListener('pointermove',e=>{if(drag){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/Math.max(3,zoom/8))));$('autoscroll').checked=false;draw()}});
 wrap.addEventListener('pointerup',()=>drag=null);wrap.addEventListener('pointercancel',()=>drag=null);
 wrap.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(35,Math.min(150,zoom+(e.deltaY<0?5:-5)));$('zoom').value=zoom;$('zoomOut').textContent=zoom+'%';draw()},{passive:false});
 $('zoom').addEventListener('input',e=>{zoom=+e.target.value;$('zoomOut').textContent=zoom+'%';draw()});
-$('speed').addEventListener('input',e=>{speed=+e.target.value;$('speedOut').textContent=speed+'×'});
-$('play').addEventListener('click',()=>{playing=!playing;$('play').textContent=playing?'Ⅱ Pause':'▶ Play';$('play').classList.toggle('active',!playing)});
+$('speed').addEventListener('input',e=>{speed=+e.target.value;$('speedOut').textContent=speed+'×';schedule()});
+$('play').addEventListener('click',()=>{playing=!playing;$('play').textContent=playing?'Ⅱ Auto refresh':'▶ Resume refresh';$('play').classList.toggle('active',!playing);if(playing)refresh()});
 $('reset').addEventListener('click',()=>{offset=0;$('autoscroll').checked=true;zoom=85;$('zoom').value=85;$('zoomOut').textContent='85%';draw()});
-document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;draw()}));
+$('repair').addEventListener('click',async()=>{const b=$('repair');b.disabled=true;b.textContent='Repairing…';try{const r=await api('/api/repair',{method:'POST'});b.textContent='Added '+r.candles_added+' candles';await refresh()}catch(e){b.textContent='Repair failed';alert('Gap repair failed: '+e.message)}finally{setTimeout(()=>{b.textContent='Repair gaps';b.disabled=false},3500)}});
+document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;offset=0;await refresh()}));
 function clock(){$('clock').textContent=new Date().toISOString().slice(11,19)}
-seed();updateMetrics();resize();clock();setInterval(clock,1000);setInterval(()=>{if(playing)for(let i=0;i<speed;i++)add()},900);window.addEventListener('resize',resize);
+clock();setInterval(clock,1000);resize();refresh();schedule();window.addEventListener('resize',resize);
 })();
 </script></body></html>
