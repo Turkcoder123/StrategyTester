@@ -9,6 +9,16 @@ from urllib.parse import urlparse, parse_qs
 
 ROOT = Path(__file__).resolve().parent
 UTC = dt.timezone.utc
+UPDATE_PROGRESS = {"active": False, "stage": "idle", "percent": 0.0, "current": None, "target": None, "fetched": 0, "pages": 0, "message": "No update running"}
+PROGRESS_LOCK = threading.Lock()
+
+def progress_snapshot():
+    with PROGRESS_LOCK:
+        return dict(UPDATE_PROGRESS)
+
+def set_progress(**values):
+    with PROGRESS_LOCK:
+        UPDATE_PROGRESS.update(values)
 
 def read_rows(path: Path):
     if not path.exists(): return []
@@ -74,7 +84,7 @@ def get_status(data_dir: Path):
         if 60 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
             gaps+=1
             if len(gap_examples)<100: gap_examples.append({"from":a["time"],"to":b["time"],"missing_minutes":max(1,delta//60-1)})
-    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":ticks,"server_time":int(time.time()),"live_provider":"not_configured"}
+    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":ticks,"server_time":int(time.time()),"live_provider":"not_configured","update_progress":progress_snapshot()}
 
 def repair_gaps(data_dir: Path, max_gaps=100):
     import sys
@@ -166,9 +176,16 @@ def poll_m1(data_dir: Path, minutes: float):
                 print("[poller] No local M1 history yet; run python update_data.py --since YYYY-MM-DD first.")
                 time.sleep(max(30, minutes*60))
                 continue
-            added=run_once(data_dir)
+            set_progress(active=True,stage="downloading",percent=0.0,current=None,target=None,fetched=0,pages=0,message="Downloading M1 candles")
+            def report(current,target,fetched,pages):
+                total=max(1.0,(target-(dt.datetime.fromtimestamp(load_candles(data_dir)[0]["time"],UTC) if load_candles(data_dir) else current)).total_seconds())
+                set_progress(active=True,stage="downloading",percent=min(100.0,max(0.0,(current.timestamp()-(target.timestamp()-total))/total*100)),current=current.isoformat(),target=target.isoformat(),fetched=fetched,pages=pages,message="Downloading M1 candles")
+            added=run_once(data_dir,progress=report)
+            set_progress(active=False,stage="complete",percent=100.0,message=f"Completed: {added:,} new candles stored")
             print(f"[poller] M1 refresh: {added} new candles")
-        except Exception as exc: print(f"[poller] refresh failed: {exc}")
+        except Exception as exc:
+            set_progress(active=False,stage="error",message=str(exc))
+            print(f"[poller] refresh failed: {exc}")
         time.sleep(max(30,minutes*60))
 
 def main():
