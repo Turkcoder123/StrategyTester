@@ -171,3 +171,22 @@ python collect_data.py --since 2025-01-01 --tick-since 2026-12-01
 ```
 
 The command above requests M1 BID/ASK history from 2025 while limiting the initial raw tick download to December 2026 onward. Choose the tick start according to available disk space and the backtest period you actually need.
+
+
+## Local data inventory report
+
+After downloading data, generate a complete offline report of what is actually present on disk:
+
+```bash
+python data_report.py
+```
+
+The report shows BID/ASK M1 and historical quote-tick file counts, row counts, disk usage, UTC date coverage, monthly row counts, malformed rows, non-increasing timestamps, candidate intraday M1 gaps, price range, and tick spread statistics. It does not contact Dukascopy and does not modify source CSV files.
+
+Save a machine-readable JSON report:
+
+```bash
+python data_report.py --json --output reports/xauusd_data_report.json
+```
+
+Use a custom data directory with `--data-dir ./market-data`. Gap detection is intentionally conservative and candidate-only because weekend/session closures are normal. Quote-side volume is never described as executed trade volume.
