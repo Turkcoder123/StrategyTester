@@ -32,6 +32,23 @@ class SMCTests(unittest.TestCase):
         self.assertTrue(all(item["time"] > item["pivot_time"] for item in high_swings))
         self.assertTrue(result["fvg"])
 
+    def test_liquidity_sweep_and_dealing_range(self):
+        rows = [
+            self.candle(0, 10, 11, 9, 10),
+            self.candle(1, 10, 12, 9, 11),
+            self.candle(2, 11, 11, 9.5, 10.5),
+            self.candle(3, 10.5, 12.5, 10, 11.5),
+            self.candle(4, 11.5, 12, 10.5, 11),
+            self.candle(5, 11, 11.5, 9, 10),
+            self.candle(6, 10, 11, 8.5, 9),
+            self.candle(7, 9, 10, 9, 9.5),
+            self.candle(8, 9.5, 10, 9, 9.7),
+        ]
+        result = analyze(rows, swing_length=1)
+        self.assertTrue(any(x["kind"] == "buy_side_sweep" for x in result["liquidity"]))
+        self.assertIsNotNone(result["dealing_range"])
+        self.assertIn(result["dealing_range"]["zone"], {"premium", "discount", "equilibrium"})
+
     def test_short_input_returns_empty_shapes(self):
         result = analyze([self.candle(0, 1, 2, 0, 1)], swing_length=2)
         self.assertEqual(result, {"swings": [], "structure": [], "fvg": [], "order_blocks": []})
