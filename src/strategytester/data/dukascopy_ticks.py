@@ -2,7 +2,6 @@
 from __future__ import annotations
 import argparse, csv, datetime as dt, json, lzma, struct, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
@@ -108,7 +107,7 @@ def store_rows(data_dir: Path, rows: Iterable[list]) -> int:
 
 def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
                    timeout: float = 60.0, pause: float = 0.1,
-                   max_workers: int = 6) -> tuple[int, int]:
+                   workers: int = 4) -> tuple[int, int]:
     """Download hourly archives concurrently, committing each batch in time order.
 
     A batch is written only after all its hours succeed, so a later hour cannot
@@ -116,16 +115,16 @@ def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
     """
     if start >= end:
         raise ValueError("start must be earlier than end")
-    if not 1 <= max_workers <= 32:
-        raise ValueError("max_workers must be between 1 and 32")
+    if not 1 <= workers <= 16:
+        raise ValueError("workers must be between 1 and 16")
     cursor = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     end = end.astimezone(UTC)
     lower, upper = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
     total_hours_expected = max(1, int((end - cursor).total_seconds() // 3600) + (1 if (end - cursor).total_seconds() % 3600 else 0))
     total_ticks = total_hours = 0
-    batch_size = max_workers * 4
+    batch_size = workers * 4
 
-    with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="dukascopy-tick") as pool:
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="dukascopy-tick") as pool:
         while cursor < end:
             batch = []
             for _ in range(batch_size):
@@ -145,7 +144,7 @@ def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
                 total_ticks += store_rows(data_dir, batch_rows[hour])
                 total_hours += 1
                 percent = min(100.0, total_hours / total_hours_expected * 100)
-                print(f"\\rDownloading tick archives: {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours | {total_ticks:,} new ticks | workers {max_workers} | current {hour:%Y-%m-%d %H:%M} UTC", end="", flush=True)
+                print(f"\\rDownloading tick archives: {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours | {total_ticks:,} new ticks | workers {workers} | current {hour:%Y-%m-%d %H:%M} UTC", end="", flush=True)
             if pause:
                 time.sleep(pause)
 
