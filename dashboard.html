@@ -35,7 +35,7 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <script>
 (()=>{
 const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
-let candles=[],tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null;
+let candles=[],tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null,lastTouchTap=0,touchTapStart=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
@@ -79,21 +79,20 @@ $('follow').addEventListener('click',()=>{follow=!follow;$('follow').classList.t
 $('refresh').addEventListener('click',refresh);
 canvas.addEventListener('pointerdown',e=>{
  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);
- if(pointers.size===2){const pts=[...pointers.values()];pinchStart={distance:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),zoom};drag=null;return}
- if(pointers.size===1){const rect=canvas.getBoundingClientRect(),onPriceAxis=e.clientX-rect.left>=rect.width-(rect.width<520?80:92);drag=onPriceAxis?{mode:'scale',y:e.clientY,scale:priceScale}:{mode:'pan',x:e.clientX,y:e.clientY,offset};}
+ if(pointers.size===2){const pts=[...pointers.values()];pinchStart={distance:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),zoom};drag=null;touchTapStart=null;return}
+ if(pointers.size===1){touchTapStart=e.pointerType==='touch'?{id:e.pointerId,x:e.clientX,y:e.clientY,moved:false}:null;const rect=canvas.getBoundingClientRect(),onPriceAxis=e.clientX-rect.left>=rect.width-(rect.width<520?80:92);drag=onPriceAxis?{mode:'scale',y:e.clientY,scale:priceScale}:{mode:'pan',x:e.clientX,y:e.clientY,offset};}
 });
 canvas.addEventListener('pointermove',e=>{
  const rect=canvas.getBoundingClientRect();crosshair={x:e.clientX-rect.left,y:e.clientY-rect.top};
- if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touchTapStart&&touchTapStart.id===e.pointerId&&Math.hypot(e.clientX-touchTapStart.x,e.clientY-touchTapStart.y)>12)touchTapStart.moved=true;
  if(pointers.size>=2){const pts=[...pointers.values()],distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(pinchStart){zoom=Math.max(2.4,Math.min(20000,pinchStart.zoom*distance/Math.max(1,pinchStart.distance)));}drag=null;draw();return}
  if(drag&&pointers.size===1){if(drag.mode==='scale'){const dy=e.clientY-drag.y;priceScale=Math.max(.08,Math.min(40,drag.scale*Math.exp(-dy*.012)));}else{offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((e.clientX-drag.x)/Math.max(1.5,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}}draw();
 });
-function releasePointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinchStart=null;if(!pointers.size)drag=null}
+function releasePointer(e){if(e.type==='pointerup'&&e.pointerType==='touch'&&touchTapStart&&touchTapStart.id===e.pointerId&&!touchTapStart.moved&&pointers.size===1){const now=Date.now();if(now-lastTouchTap<320){offset=0;zoom=85;priceScale=1;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw();lastTouchTap=0}else lastTouchTap=now}if(touchTapStart&&touchTapStart.id===e.pointerId)touchTapStart=null;pointers.delete(e.pointerId);if(pointers.size<2)pinchStart=null;if(!pointers.size)drag=null}
 canvas.addEventListener('pointerup',releasePointer);canvas.addEventListener('pointercancel',releasePointer);
 canvas.addEventListener('pointerleave',()=>{if(!drag){crosshair=null;draw()}});
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(2.4,Math.min(20000,zoom*(e.deltaY<0?1.2:.8333)));draw()},{passive:false});
-canvas.addEventListener('dblclick',()=>{offset=0;zoom=85;priceScale=1;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
-let lastTap=0;canvas.addEventListener('touchend',()=>{const now=Date.now();if(now-lastTap<300){offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()}lastTap=now},{passive:true});
+canvas.addEventListener('dblclick',e=>{if(!matchMedia('(pointer:fine)').matches)return;offset=0;zoom=85;priceScale=1;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
 window.addEventListener('resize',resize);
 resize();refresh();refreshTimer=setInterval(()=>{if(follow)refresh()},5000);
 })();
