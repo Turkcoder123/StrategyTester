@@ -93,15 +93,30 @@ def aggregate(rows, minutes):
     return [grouped[k] for k in sorted(grouped)]
 
 def load_ticks(data_dir: Path, limit=2000):
-    folder=data_dir/"xauusd"/"ticks"; rows=[]
-    if folder.exists():
-        for path in sorted(folder.glob("xauusd_ticks_????-??.csv")):
-            for r in read_rows(path):
-                try:
-                    stamp=dt.datetime.fromisoformat(r["timestamp"].replace("Z","+00:00"))
-                    rows.append({"time":int(stamp.timestamp()),"bid":float(r["bid"]),"ask":float(r["ask"]),"bid_volume":float(r["bid_volume"]),"ask_volume":float(r["ask_volume"])})
-                except (KeyError,ValueError): continue
-    return rows[-limit:]
+    folder = data_dir / "xauusd" / "ticks"
+    if not folder.exists():
+        return []
+    rows = []
+    remaining = max(0, int(limit))
+    for path in sorted(folder.glob("xauusd_ticks_????-??.csv"), reverse=True):
+        if remaining == 0:
+            break
+        lines = _reverse_lines(path)
+        next(lines, None)  # CSV header
+        for line in lines:
+            try:
+                fields = next(csv.reader([line]))
+                if len(fields) < 5:
+                    continue
+                stamp = dt.datetime.fromisoformat(fields[0].replace("Z", "+00:00"))
+                rows.append({"time": int(stamp.timestamp()), "bid": float(fields[1]), "ask": float(fields[2]), "bid_volume": float(fields[3]), "ask_volume": float(fields[4])})
+                remaining -= 1
+                if remaining == 0:
+                    break
+            except (ValueError, StopIteration):
+                continue
+    rows.sort(key=lambda item: item["time"])
+    return rows
 
 def tick_summary(data_dir: Path):
     folder=data_dir/"xauusd"/"ticks"
