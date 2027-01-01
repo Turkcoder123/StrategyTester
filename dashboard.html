@@ -39,6 +39,8 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <label><input type="checkbox" id="smcSwings" checked> Swing highs / lows</label>
 <label><input type="checkbox" id="smcFvg" checked> Fair value gaps</label>
 <label><input type="checkbox" id="smcOb" checked> Order blocks</label>
+<label><input type="checkbox" id="smcLiquidity" checked> Liquidity / sweeps</label>
+<label><input type="checkbox" id="smcPd" checked> Premium / discount</label>
 <span id="smcStatus" style="font-size:10px;color:#8090a4">Disabled</span>
 </div>
 <div class="overlay bottom-left"><span id="crosshair">Drag: pan · Pinch/wheel: zoom · Double tap: reset</span></div>
@@ -47,7 +49,7 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <script>
 (()=>{
 const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
-let candles=[],smcData={swings:[],structure:[],fvg:[],order_blocks:[]},smcEnabled=false,tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshQueued=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null,lastTouchTap=0,touchTapStart=null;
+let candles=[],smcData={swings:[],structure:[],fvg:[],order_blocks:[],liquidity:[],dealing_range:null},smcEnabled=false,tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshQueued=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null,lastTouchTap=0,touchTapStart=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
@@ -72,8 +74,11 @@ function draw(){
    return left+lo*step+step/2;
   };
   ctx.save();ctx.beginPath();ctx.rect(left,top,w-left-right,chartH);ctx.clip();
-  if($('smcFvg').checked)smcData.fvg.forEach(z=>{const x=xForTime(z.time),yy=y(z.top),yb=y(z.bottom);ctx.fillStyle=z.direction==='bullish'?'#20c99718':'#f06b7818';ctx.strokeStyle=z.direction==='bullish'?'#20c99766':'#f06b7866';ctx.fillRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy));ctx.strokeRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy))});
-  if($('smcOb').checked)smcData.order_blocks.forEach(z=>{const x=xForTime(z.time),yy=y(z.top),yb=y(z.bottom);ctx.fillStyle=z.direction==='bullish'?'#20c99720':'#f06b7820';ctx.strokeStyle=z.direction==='bullish'?'#20c99788':'#f06b7888';ctx.fillRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy));ctx.strokeRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy))});
+  const drawZone=(z,kind)=>{const x=xForTime(z.time),yy=y(z.top),yb=y(z.bottom),bull=z.direction==='bullish',active=z.status==='active';ctx.fillStyle=bull?(active?'#20c99720':'#20c9970b'):(active?'#f06b7820':'#f06b780b');ctx.strokeStyle=bull?(active?'#20c99788':'#20c99735'):(active?'#f06b7888':'#f06b7835');ctx.fillRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy));ctx.strokeRect(x,Math.min(yy,yb),Math.max(0,w-right-x),Math.abs(yb-yy));if(x<w-right-38){ctx.fillStyle=bull?'#20c997':'#f06b78';ctx.font='8px system-ui';ctx.fillText(kind+(active?'':' · '+z.status),x+3,Math.max(top+9,Math.min(chartBottom-2,Math.min(yy,yb)+10)))}};
+  if($('smcPd').checked&&smcData.dealing_range){const r=smcData.dealing_range,eq=y(r.equilibrium);ctx.fillStyle='#f06b780c';ctx.fillRect(left,top,w-left-right,Math.max(0,eq-top));ctx.fillStyle='#20c9970c';ctx.fillRect(left,eq,w-left-right,Math.max(0,chartBottom-eq));ctx.strokeStyle='#e7bd7088';ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(left,eq);ctx.lineTo(w-right,eq);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.font='bold 9px system-ui';ctx.fillText('EQ · '+r.zone.toUpperCase(),left+5,Math.max(top+10,eq-4))}
+  if($('smcFvg').checked)smcData.fvg.forEach(z=>drawZone(z,'FVG'));
+  if($('smcOb').checked)smcData.order_blocks.forEach(z=>drawZone(z,'OB'));
+  if($('smcLiquidity').checked)smcData.liquidity.forEach(z=>{const x=xForTime(z.time),bull=z.kind==='equal_lows'||z.kind==='sell_side_sweep';ctx.strokeStyle=bull?'#20c997':'#f2a65a';ctx.fillStyle=ctx.strokeStyle;ctx.setLineDash(z.kind.includes('sweep')?[]:[2,4]);ctx.beginPath();ctx.moveTo(Math.max(left,x-32),y(z.price));ctx.lineTo(w-right,y(z.price));ctx.stroke();ctx.setLineDash([]);ctx.font='bold 8px system-ui';const label=({equal_highs:'EQH',equal_lows:'EQL',buy_side_sweep:'BSL swept',sell_side_sweep:'SSL swept'})[z.kind]||z.kind;ctx.fillText(label,Math.max(left+2,Math.min(w-right-48,x+3)),Math.max(top+9,Math.min(chartBottom-2,y(z.price)-3)))});
   if($('smcSwings').checked)smcData.swings.forEach(z=>{const x=xForTime(z.time);ctx.strokeStyle=z.kind==='high'?'#f06b78aa':'#20c997aa';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(Math.max(left,x-26),y(z.price));ctx.lineTo(Math.min(w-right,x+26),y(z.price));ctx.stroke();ctx.setLineDash([])});
   if($('smcStructure').checked)smcData.structure.forEach(z=>{const x=xForTime(z.time),bull=z.direction==='bullish';ctx.strokeStyle=bull?'#20c997':'#f06b78';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(x,y(z.level));ctx.lineTo(Math.min(w-right,x+74),y(z.level));ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 9px system-ui';ctx.fillText(z.event,x+3,Math.max(top+10,y(z.level)-4));ctx.lineWidth=1});
   ctx.restore();
@@ -99,7 +104,7 @@ function tfLabel(v){return v>=60?(v/60)+'h':v+'m'}
 async function loadSmc(){
  const requestedTf=tf;
  $('smcTf').textContent=tfLabel(requestedTf);
- if(!smcEnabled){smcData={swings:[],structure:[],fvg:[],order_blocks:[]};draw();return}
+ if(!smcEnabled){smcData={swings:[],structure:[],fvg:[],order_blocks:[],liquidity:[],dealing_range:null};draw();return}
  $('smcStatus').textContent='Calculating…';
  try{
   const result=await api('/api/smc?timeframe='+requestedTf+'&limit=5000');
@@ -124,7 +129,7 @@ $('follow').addEventListener('click',()=>{follow=!follow;$('follow').classList.t
 $('refresh').addEventListener('click',refresh);
 $('smcToggle').addEventListener('click',()=>{$('smcPanel').classList.toggle('open')});
 $('smcEnabled').addEventListener('change',e=>{smcEnabled=e.target.checked;loadSmc()});
-['smcStructure','smcSwings','smcFvg','smcOb'].forEach(id=>$(id).addEventListener('change',draw));
+['smcStructure','smcSwings','smcFvg','smcOb','smcLiquidity','smcPd'].forEach(id=>$(id).addEventListener('change',draw));
 canvas.addEventListener('pointerdown',e=>{
  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);
  if(pointers.size===2){const pts=[...pointers.values()];pinchStart={distance:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),zoom};drag=null;touchTapStart=null;return}
