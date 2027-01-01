@@ -204,3 +204,14 @@ python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 4
 ```
 
 Use `--workers 2` on a slow or unstable connection, or `--workers 6` if the connection and Dukascopy endpoint are responding reliably. Higher concurrency is not always faster and may increase timeouts or server throttling. Failed hourly requests are retried automatically; rerunning the collector resumes from the latest stored tick timestamp.
+
+
+### Parallel tick downloading
+
+The unified collector downloads historical hourly tick archives concurrently (default: 6 workers). Set the worker count explicitly with `--workers` (valid range: 1-32):
+
+```bash
+python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 6
+```
+
+Each bounded batch is committed in chronological order only after all its hourly downloads succeed. This avoids advancing the resume timestamp beyond a failed earlier hour. If the connection is unstable, reduce workers to 2-3; if the connection is reliable, you can test 8-10. More workers do not guarantee faster downloads and may trigger provider throttling. BID/ASK M1 collection remains sequential; parallel workers apply to hourly tick archives.
