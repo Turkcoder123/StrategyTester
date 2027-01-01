@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local StrategyTester dashboard API and optional M1 polling service."""
 from __future__ import annotations
-import argparse, csv, datetime as dt, json, threading, time
+import argparse, csv, datetime as dt, json, pickle, threading, time
 from collections import defaultdict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -278,6 +278,79 @@ def _data_signature(data_dir: Path):
     return tuple(signatures)
 
 
+# Precomputed candle cache: one source scan builds every dashboard timeframe.
+CACHE_TIMEFRAMES = (1, 5, 15, 30, 60, 240)
+_CANDLE_CACHE = {}
+_CANDLE_CACHE_SIGNATURE = None
+_CANDLE_CACHE_DIR = None
+_CANDLE_CACHE_LOCK = threading.RLock()
+
+
+def _cache_file(data_dir: Path):
+    return data_dir / ".cache" / "timeframes.pkl"
+
+
+def get_cached_candles(data_dir: Path, minutes: int):
+    """Return pre-aggregated candles from RAM; rebuild only when source CSVs change."""
+    global _CANDLE_CACHE, _CANDLE_CACHE_SIGNATURE, _CANDLE_CACHE_DIR
+    cache_dir = str(data_dir.resolve())
+    signature = _data_signature(data_dir)
+    with _CANDLE_CACHE_LOCK:
+        if (_CANDLE_CACHE_DIR == cache_dir and
+                _CANDLE_CACHE_SIGNATURE == signature and
+                minutes in _CANDLE_CACHE):
+            return _CANDLE_CACHE[minutes]
+
+        disk_cache = _cache_file(data_dir)
+        if _CANDLE_CACHE_DIR != cache_dir or _CANDLE_CACHE_SIGNATURE != signature:
+            loaded = None
+            try:
+                with disk_cache.open("rb") as handle:
+                    candidate = pickle.load(handle)
+                if candidate.get("signature") == signature:
+                    loaded = candidate.get("timeframes")
+            except (OSError, EOFError, pickle.PickleError, AttributeError, ValueError):
+                loaded = None
+            if loaded is not None:
+                _CANDLE_CACHE = loaded
+                _CANDLE_CACHE_DIR = cache_dir
+                _CANDLE_CACHE_SIGNATURE = signature
+            else:
+                started = time.perf_counter()
+                source = load_candles(data_dir)
+                _CANDLE_CACHE = {tf: aggregate(source, tf) for tf in CACHE_TIMEFRAMES}
+                _CANDLE_CACHE_DIR = cache_dir
+                _CANDLE_CACHE_SIGNATURE = signature
+                disk_cache.parent.mkdir(parents=True, exist_ok=True)
+                temporary = disk_cache.with_suffix(".tmp")
+                try:
+                    with temporary.open("wb") as handle:
+                        pickle.dump({"signature": signature, "timeframes": _CANDLE_CACHE},
+                                    handle, protocol=pickle.HIGHEST_PROTOCOL)
+                    temporary.replace(disk_cache)
+                except OSError as exc:
+                    print(f"[CACHE] disk cache write skipped: {exc}", flush=True)
+                    try:
+                        temporary.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                elapsed = (time.perf_counter() - started) * 1000
+                print(f"[CACHE] built {len(source):,} M1 candles across {len(_CANDLE_CACHE)} timeframes in {elapsed:.1f} ms", flush=True)
+
+        if minutes not in _CANDLE_CACHE:
+            # Keep support for custom API timeframes without rebuilding source data.
+            _CANDLE_CACHE[minutes] = aggregate(_CANDLE_CACHE.get(1, load_candles(data_dir)), minutes)
+        return _CANDLE_CACHE[minutes]
+
+
+def warm_candle_cache(data_dir: Path):
+    try:
+        get_cached_candles(data_dir, 1)
+        print("[CACHE] candle cache ready", flush=True)
+    except Exception as exc:
+        print(f"[CACHE] warmup failed: {exc}", flush=True)
+
+
 def get_status(data_dir: Path):
     """Return cached status immediately; build changed archives once in background."""
     cache_key = str(data_dir.resolve())
@@ -360,15 +433,11 @@ def make_handler(data_dir: Path):
             if parsed.path=="/api/candles":
                 try: tf=max(1,min(240,int(q.get("timeframe",["1"])[0])));limit=max(1,min(5000,int(q.get("limit",["1200"])[0])))
                 except ValueError: return self.send_json({"error":"invalid timeframe/limit"},400)
-                # A higher timeframe needs up to limit * tf source minutes.
-                # Read only that tail instead of parsing the entire historical archive.
-                source_limit = limit * tf + tf
                 started = time.perf_counter()
-                source = load_candles(data_dir, limit=source_limit)
-                rows = aggregate(source, tf)
+                rows = get_cached_candles(data_dir, tf)
                 result = rows[-limit:]
                 elapsed_ms = (time.perf_counter() - started) * 1000
-                print(f"[PERF] candles tf={tf} requested={limit} source={len(source)} returned={len(result)} elapsed_ms={elapsed_ms:.1f}", flush=True)
+                print(f"[PERF] candles tf={tf} requested={limit} returned={len(result)} cache=ready elapsed_ms={elapsed_ms:.1f}", flush=True)
                 return self.send_json({"timeframe":tf,"candles":result})
             if parsed.path=="/api/ticks":
                 try: limit=max(1,min(10000,int(q.get("limit",["2000"])[0])))
@@ -446,6 +515,8 @@ def main():
     sys.path.insert(0,str(ROOT/"src"))
     if a.poll_minutes<0: p.error("--poll-minutes cannot be negative")
     if a.poll_minutes: threading.Thread(target=poll_m1,args=(a.data_dir,a.poll_minutes),daemon=True).start()
+    threading.Thread(target=warm_candle_cache, args=(a.data_dir,),
+                     name="candle-cache-warmup", daemon=True).start()
     server=ThreadingHTTPServer((a.host,a.port),make_handler(a.data_dir))
     print(f"StrategyTester dashboard: http://{a.host}:{a.port}/")
     print(f"Data directory: {a.data_dir.resolve()}")
