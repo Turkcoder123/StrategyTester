@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="optional separate UTC start for tick archives; defaults to --since")
     parser.add_argument("--no-ticks", action="store_true",
                         help="download BID/ASK M1 only; tick history can be very large")
-    parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--tick-pause", type=float, default=0.1)
     parser.add_argument("--status", action="store_true",
                         help="show current local XAUUSD data inventory without downloading")
