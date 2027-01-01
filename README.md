@@ -193,3 +193,14 @@ Use a custom data directory with `--data-dir ./market-data`. Gap detection is in
 
 
 Collection progress is printed live for each stage: BID M1 and ASK M1 show percentage, current UTC position, candles fetched and page number; historical tick collection shows checked hourly archives, percentage and newly stored ticks. The final JSON report still prints after collection completes.
+
+
+### Parallel tick downloads
+
+Historical hourly tick archives are downloaded concurrently (default: 4 threads). CSV writes remain on the main thread to avoid file-write races. Control concurrency with `--workers` (1–16):
+
+```bash
+python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 4
+```
+
+Use `--workers 2` on a slow or unstable connection, or `--workers 6` if the connection and Dukascopy endpoint are responding reliably. Higher concurrency is not always faster and may increase timeouts or server throttling. Failed hourly requests are retried automatically; rerunning the collector resumes from the latest stored tick timestamp.
