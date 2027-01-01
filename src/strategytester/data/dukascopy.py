@@ -26,6 +26,7 @@ INTERVAL = "1MIN"
 PAGE_LIMIT = 30_000
 COLUMNS = ("timestamp", "open", "high", "low", "close", "volume")
 UTC = dt.timezone.utc
+DEFAULT_START = dt.datetime(2010, 1, 1, tzinfo=UTC)
 
 
 class FeedError(RuntimeError):
@@ -238,7 +239,7 @@ def run_once(data_dir: Path, since: dt.datetime | None = None,
     elif since is not None:
         start = since
     else:
-        start = utc_now_minute() - dt.timedelta(days=365)
+        start = DEFAULT_START
     end = utc_now_minute()
     if start >= end:
         return 0
