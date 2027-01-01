@@ -115,8 +115,9 @@ def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
         rows = [r for r in rows if lower <= r[0] < upper]
         total_ticks += store_rows(data_dir, rows)
         total_hours += 1
-        if total_hours % 24 == 0:
-            print(f"Processed {total_hours:,} hours; stored {total_ticks:,} ticks.", flush=True)
+        total_hours_expected = max(1, int((end - start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)).total_seconds() // 3600) + 1)
+        percent = min(100.0, total_hours / total_hours_expected * 100)
+        print(f"\\rDownloading tick archives: {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours | {total_ticks:,} new ticks | current {cursor:%Y-%m-%d %H:%M} UTC", end="", flush=True)
         cursor += dt.timedelta(hours=1)
         if pause:
             time.sleep(pause)
@@ -152,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--timeout must be positive and --pause cannot be negative")
     try:
         hours, ticks = download_range(args.data_dir, args.since, args.until, args.timeout, args.pause)
+        print(flush=True)
         print(f"Finished: {hours:,} hourly archives checked; {ticks:,} new ticks stored.")
         return 0
     except (OSError, TickFeedError, ValueError) as exc:
