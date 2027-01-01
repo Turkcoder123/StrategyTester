@@ -34,14 +34,18 @@ def collect_xauusd(
     start: dt.datetime,
     end: dt.datetime | None = None,
     include_ticks: bool = True,
+    tick_start: dt.datetime | None = None,
     timeout: float = 30.0,
     tick_pause: float = 0.1,
 ) -> dict:
     """Incrementally collect BID/ASK M1 and optional historical quote ticks."""
     start = start.astimezone(UTC)
     end = (end or dt.datetime.now(UTC)).astimezone(UTC)
+    tick_start = (tick_start or start).astimezone(UTC)
     if start >= end:
         raise ValueError("start must be earlier than end")
+    if tick_start >= end:
+        raise ValueError("tick_start must be earlier than end")
     if timeout <= 0 or tick_pause < 0:
         raise ValueError("timeout must be positive and tick_pause cannot be negative")
 
@@ -73,7 +77,7 @@ def collect_xauusd(
         }
 
     if include_ticks:
-        cursor = _next_tick_start(data_dir, start)
+        cursor = _next_tick_start(data_dir, tick_start)
         if cursor >= end:
             hours, added = 0, 0
         else:
@@ -81,6 +85,7 @@ def collect_xauusd(
                 data_dir, cursor, end, timeout=timeout, pause=tick_pause
             )
         report["datasets"]["ticks"] = {
+            "requested_start_utc": tick_start.isoformat(),
             "hourly_archives_checked": hours,
             "rows_added": added,
             "stored_status": dukascopy_ticks.status(data_dir),
