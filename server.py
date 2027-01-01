@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Local StrategyTester dashboard API and optional M1 polling service."""
+from __future__ import annotations
+import argparse, csv, datetime as dt, json, threading, time
+from collections import defaultdict
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+ROOT = Path(__file__).resolve().parent
+UTC = dt.timezone.utc
+
+def read_rows(path: Path):
+    if not path.exists(): return []
+    with path.open("r", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+def load_candles(data_dir: Path):
+    rows=[]
+    folder=data_dir/"xauusd"
+    if folder.exists():
+        for path in sorted(folder.glob("xauusd_1m_????-??.csv")):
+            for r in read_rows(path):
+                try:
+                    t=dt.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+                    rows.append({"time":int(t.timestamp()),"open":float(r["open"]),"high":float(r["high"]),"low":float(r["low"]),"close":float(r["close"]),"volume":float(r["volume"])})
+                except (KeyError,ValueError): continue
+    rows.sort(key=lambda x:x["time"])
+    return rows
+
+def aggregate(rows, minutes):
+    if minutes <= 1: return rows
+    grouped={}
+    for r in rows:
+        key=(r["time"]//(minutes*60))*(minutes*60)
+        if key not in grouped:
+            grouped[key]={"time":key,"open":r["open"],"high":r["high"],"low":r["low"],"close":r["close"],"volume":r["volume"]}
+        else:
+            g=grouped[key];g["high"]=max(g["high"],r["high"]);g["low"]=min(g["low"],r["low"]);g["close"]=r["close"];g["volume"]+=r["volume"]
+    return [grouped[k] for k in sorted(grouped)]
+
+def load_ticks(data_dir: Path, limit=2000):
+    folder=data_dir/"xauusd"/"ticks"; rows=[]
+    if folder.exists():
+        for path in sorted(folder.glob("xauusd_ticks_????-??.csv")):
+            for r in read_rows(path):
+                try:
+                    stamp=dt.datetime.fromisoformat(r["timestamp"].replace("Z","+00:00"))
+                    rows.append({"time":int(stamp.timestamp()),"bid":float(r["bid"]),"ask":float(r["ask"]),"bid_volume":float(r["bid_volume"]),"ask_volume":float(r["ask_volume"])})
+                except (KeyError,ValueError): continue
+    return rows[-limit:]
+
+def get_status(data_dir: Path):
+    candles=load_candles(data_dir); ticks=load_ticks(data_dir, 1_000_000)
+    gaps=0; gap_examples=[]
+    for a,b in zip(candles,candles[1:]):
+        delta=b["time"]-a["time"]
+        # Ignore overnight/weekend/session gaps; report only short intraday holes.
+        ta=dt.datetime.fromtimestamp(a["time"],UTC);tb=dt.datetime.fromtimestamp(b["time"],UTC)
+        if 120 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
+            gaps+=1
+            if len(gap_examples)<100: gap_examples.append({"from":a["time"],"to":b["time"],"missing_minutes":max(1,delta//60-1)})
+    return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":{"rows":len(ticks),"first":ticks[0]["time"] if ticks else None,"last":ticks[-1]["time"] if ticks else None,"files":len(list((data_dir/"xauusd"/"ticks").glob("xauusd_ticks_????-??.csv"))) if (data_dir/"xauusd"/"ticks").exists() else 0},"server_time":int(time.time()),"live_provider":"not_configured"}
+
+def repair_gaps(data_dir: Path, max_gaps=100):
+    from strategytester.data import dukascopy
+    rows=load_candles(data_dir); gaps=[]
+    for a,b in zip(rows,rows[1:]):
+        delta=b["time"]-a["time"]
+        ta=dt.datetime.fromtimestamp(a["time"],UTC);tb=dt.datetime.fromtimestamp(b["time"],UTC)
+        if 120 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
+            gaps.append((a["time"]+60,b["time"]))
+            if len(gaps)>=max_gaps: break
+    fetched=[]
+    for start,end in gaps:
+        fetched.extend(dukascopy.fetch_range(dt.datetime.fromtimestamp(start,UTC),dt.datetime.fromtimestamp(end,UTC)))
+    if not fetched: return {"gaps_checked":len(gaps),"candles_added":0}
+    # Rewrite only affected monthly files, merging by timestamp so earlier holes are repaired too.
+    grouped=defaultdict(dict)
+    for r in rows:
+        stamp=r["time"]*1000
+        when=dt.datetime.fromtimestamp(r["time"],UTC)
+        grouped[when.strftime("%Y-%m")][stamp]=[stamp,r["open"],r["high"],r["low"],r["close"],r["volume"]]
+    for r in fetched:
+        stamp=int(r[0]);when=dt.datetime.fromtimestamp(stamp/1000,UTC)
+        grouped[when.strftime("%Y-%m")][stamp]=r
+    for month,items in grouped.items():
+        path=data_dir/"xauusd"/f"xauusd_1m_{month}.csv"
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open("w",encoding="utf-8",newline="") as f:
+            w=csv.writer(f);w.writerow(("timestamp","open","high","low","close","volume"))
+            for stamp,r in sorted(items.items()):
+                when=dt.datetime.fromtimestamp(stamp/1000,UTC)
+                w.writerow([when.strftime("%Y-%m-%d %H:%M:%S"),*r[1:6]])
+    return {"gaps_checked":len(gaps),"candles_added":len(fetched)}
+
+def append_tick(data_dir: Path, item):
+    from strategytester.data.dukascopy_ticks import store_rows
+    stamp=int(item["time"]*1000)
+    row=[stamp,float(item["bid"]),float(item["ask"]),float(item.get("bid_volume",0)),float(item.get("ask_volume",0))]
+    return store_rows(data_dir,[row])
+
+def make_handler(data_dir: Path):
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self,*args,**kwargs): super().__init__(*args,directory=str(ROOT),**kwargs)
+        def log_message(self,fmt,*args): print("[dashboard] "+fmt%args)
+        def send_json(self,obj,status=200):
+            body=json.dumps(obj).encode()
+            self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+        def do_GET(self):
+            parsed=urlparse(self.path);q=parse_qs(parsed.query)
+            if parsed.path=="/api/status": return self.send_json(get_status(data_dir))
+            if parsed.path=="/api/candles":
+                try: tf=max(1,min(240,int(q.get("timeframe",["1"])[0])));limit=max(1,min(5000,int(q.get("limit",["1200"])[0])))
+                except ValueError: return self.send_json({"error":"invalid timeframe/limit"},400)
+                rows=aggregate(load_candles(data_dir),tf)
+                return self.send_json({"timeframe":tf,"candles":rows[-limit:]})
+            if parsed.path=="/api/ticks":
+                try: limit=max(1,min(10000,int(q.get("limit",["2000"])[0])))
+                except ValueError: return self.send_json({"error":"invalid limit"},400)
+                return self.send_json({"ticks":load_ticks(data_dir,limit)})
+            if parsed.path=="/": self.path="/dashboard.html"
+            return super().do_GET()
+        def do_POST(self):
+            parsed=urlparse(self.path)
+            if parsed.path=="/api/repair":
+                try: return self.send_json(repair_gaps(data_dir))
+                except Exception as exc: return self.send_json({"error":str(exc)},502)
+            if parsed.path=="/api/ticks":
+                try:
+                    length=int(self.headers.get("Content-Length","0"))
+                    if length>1_000_000: return self.send_json({"error":"payload too large"},413)
+                    payload=json.loads(self.rfile.read(length))
+                    batch=payload if isinstance(payload,list) else [payload]
+                    added=sum(append_tick(data_dir,x) for x in batch)
+                    return self.send_json({"accepted":len(batch),"stored":added},201)
+                except Exception as exc: return self.send_json({"error":str(exc)},400)
+            return self.send_json({"error":"not found"},404)
+    return Handler
+
+def poll_m1(data_dir: Path, minutes: float):
+    import sys
+    sys.path.insert(0,str(ROOT/"src"))
+    from strategytester.data.dukascopy import run_once
+    while True:
+        try:
+            added=run_once(data_dir)
+            print(f"[poller] M1 refresh: {added} new candles")
+        except Exception as exc: print(f"[poller] refresh failed: {exc}")
+        time.sleep(max(30,minutes*60))
+
+def main():
+    p=argparse.ArgumentParser(description="Run StrategyTester local dashboard/API")
+    p.add_argument("--host",default="127.0.0.1");p.add_argument("--port",type=int,default=8765)
+    p.add_argument("--data-dir",type=Path,default=ROOT/"data")
+    p.add_argument("--poll-minutes",type=float,default=0,help="poll Dukascopy M1 candles in background; 0 disables")
+    a=p.parse_args()
+    import sys
+    sys.path.insert(0,str(ROOT/"src"))
+    if a.poll_minutes<0: p.error("--poll-minutes cannot be negative")
+    if a.poll_minutes: threading.Thread(target=poll_m1,args=(a.data_dir,a.poll_minutes),daemon=True).start()
+    server=ThreadingHTTPServer((a.host,a.port),make_handler(a.data_dir))
+    print(f"StrategyTester dashboard: http://{a.host}:{a.port}/")
+    print(f"Data directory: {a.data_dir.resolve()}")
+    try: server.serve_forever()
+    except KeyboardInterrupt: print("Stopping dashboard...")
+    finally: server.server_close()
+
+if __name__=="__main__": main()
