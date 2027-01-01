@@ -35,7 +35,7 @@ def collect_xauusd(
     end: dt.datetime | None = None,
     include_ticks: bool = True,
     tick_start: dt.datetime | None = None,
-    timeout: float = 30.0,
+    timeout: float = 60.0,
     tick_pause: float = 0.1,
 ) -> dict:
     """Incrementally collect BID/ASK M1 and optional historical quote ticks."""
