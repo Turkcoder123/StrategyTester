@@ -1,0 +1,9 @@
+[project]
+name = "strategytester"
+version = "0.1.0"
+description = "Modular market data and strategy backtesting workspace"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
