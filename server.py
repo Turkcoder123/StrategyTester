@@ -131,7 +131,7 @@ def append_tick(data_dir: Path, item):
 def make_handler(data_dir: Path):
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self,*args,**kwargs): super().__init__(*args,directory=str(ROOT),**kwargs)
-        def log_message(self,fmt,*args): print("[dashboard] "+fmt%args)
+        def log_message(self,fmt,*args): print("[HTTP] "+fmt%args,flush=True)
         def send_json(self,obj,status=200):
             body=json.dumps(obj).encode()
             self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
@@ -153,6 +153,24 @@ def make_handler(data_dir: Path):
             return super().do_GET()
         def do_POST(self):
             parsed=urlparse(self.path)
+            if parsed.path=="/api/logs":
+                try:
+                    length=int(self.headers.get("Content-Length","0"))
+                    if length<=0 or length>16_384:
+                        return self.send_json({"error":"invalid log payload size"},413)
+                    payload=json.loads(self.rfile.read(length))
+                    if not isinstance(payload,dict):
+                        return self.send_json({"error":"log payload must be an object"},400)
+                    level=str(payload.get("level","info")).upper()[:12]
+                    message=str(payload.get("message","")).replace("\\r"," ").replace("\\n"," ")[:4000]
+                    timestamp=str(payload.get("timestamp",""))[:40]
+                    if not message:
+                        return self.send_json({"error":"log message is required"},400)
+                    print(f"[UI][{level}] {timestamp} {message}",flush=True)
+                    return self.send_json({"accepted":True},202)
+                except Exception as exc:
+                    print(f"[UI][LOG-ERROR] {exc}",flush=True)
+                    return self.send_json({"error":str(exc)},400)
             if parsed.path=="/api/repair":
                 try: return self.send_json(repair_gaps(data_dir))
                 except Exception as exc: return self.send_json({"error":str(exc)},502)
