@@ -190,3 +190,6 @@ python data_report.py --json --output reports/xauusd_data_report.json
 ```
 
 Use a custom data directory with `--data-dir ./market-data`. Gap detection is intentionally conservative and candidate-only because weekend/session closures are normal. Quote-side volume is never described as executed trade volume.
+
+
+Collection progress is printed live for each stage: BID M1 and ASK M1 show percentage, current UTC position, candles fetched and page number; historical tick collection shows checked hourly archives, percentage and newly stored ticks. The final JSON report still prints after collection completes.
