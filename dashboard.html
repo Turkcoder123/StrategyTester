@@ -41,24 +41,25 @@ async function api(path){const controller=new AbortController(),timer=setTimeout
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function draw(){
  const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
- const left=18,right=88,top=58,bottom=48,volH=Math.min(58,h*.13),chartBottom=h-bottom-volH,chartH=chartBottom-top;
+ const left=18,right=88,top=58,bottom=48,volH=Math.min(132,Math.max(82,h*.24)),chartBottom=h-bottom-volH,chartH=chartBottom-top;
  const step=Math.max(3,Math.min(24,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
  ctx.font='10px system-ui';ctx.lineWidth=1;
  if(!data.length){ctx.fillStyle='#718096';ctx.font='13px system-ui';ctx.fillText('Waiting for XAUUSD candle data…',left+12,h/2);$('range').textContent='No candles';return}
  // Recompute the visible price range on every pan/zoom so the chart stays vertically autoscaled.
  let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.07||.5;min-=pad;max+=pad;
  const y=p=>top+(max-p)/(max-min)*chartH;
- // Eight evenly spaced price levels make the right axis denser and easier to read.
- ctx.strokeStyle='#17212e';ctx.fillStyle='#9aa8b9';
- for(let i=0;i<=8;i++){const value=max-i*(max-min)/8,yy=top+i*chartH/8;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(value.toFixed(2),w-right+7,yy+3)}
+ // Sixteen evenly spaced levels create a denser price scale and horizontal grid.
+ ctx.strokeStyle='#1b2634';ctx.fillStyle='#a6b3c2';
+ const priceSteps=16;
+ for(let i=0;i<=priceSteps;i++){const value=max-i*(max-min)/priceSteps,yy=top+i*chartH/priceSteps;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(value.toFixed(2),w-right+7,yy+3)}
  const maxVol=Math.max(1,...data.map(z=>z.volume));
- data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.32;ctx.fillRect(x-bw/2,chartBottom+volH-d.volume/maxVol*volH,bw,d.volume/maxVol*volH);ctx.globalAlpha=1});
+ data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.58;const vh=Math.max(1,d.volume/maxVol*(volH-5));ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw,vh);ctx.globalAlpha=1});
  // Last price marker and line.
  const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,83,18);ctx.fillStyle='#10151d';ctx.font='10px system-ui';ctx.fillText(last.close.toFixed(2),w-right+5,ly+3);
  // UTC time axis along the bottom, matching the price scale on the right.
  ctx.strokeStyle='#17212e';ctx.beginPath();ctx.moveTo(left,chartBottom+volH+2);ctx.lineTo(w-right,chartBottom+volH+2);ctx.stroke();
- const tickCount=Math.max(2,Math.floor((w-left-right)/105));
- for(let i=0;i<=tickCount;i++){const idx=Math.min(data.length-1,Math.round(i*(data.length-1)/tickCount)),d=data[idx];if(!d)continue;const x=left+idx*step+step/2;ctx.strokeStyle='#344254';ctx.beginPath();ctx.moveTo(x,chartBottom+volH+2);ctx.lineTo(x,chartBottom+volH+7);ctx.stroke();ctx.fillStyle='#9aa8b9';ctx.textAlign=i===0?'left':i===tickCount?'right':'center';ctx.fillText(new Date(d.time*1000).toISOString().slice(5,16).replace('T',' '),x,h-9)}
+ const tickCount=Math.max(2,Math.min(data.length-1,Math.floor((w-left-right)/78)));
+ for(let i=0;i<=tickCount;i++){const idx=Math.min(data.length-1,Math.round(i*(data.length-1)/tickCount)),d=data[idx];if(!d)continue;const x=left+idx*step+step/2;ctx.strokeStyle='#1b2634';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,chartBottom+volH);ctx.stroke();ctx.strokeStyle='#46566b';ctx.beginPath();ctx.moveTo(x,chartBottom+volH+2);ctx.lineTo(x,chartBottom+volH+7);ctx.stroke();ctx.fillStyle='#a6b3c2';ctx.textAlign=i===0?'left':i===tickCount?'right':'center';ctx.fillText(new Date(d.time*1000).toISOString().slice(5,16).replace('T',' '),x,h-9)}
  ctx.textAlign='left';ctx.fillStyle='#718096';ctx.fillText('VOL',left,chartBottom+13);
  if(crosshair){ctx.strokeStyle='#77869a88';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(crosshair.x,top);ctx.lineTo(crosshair.x,chartBottom);ctx.moveTo(left,crosshair.y);ctx.lineTo(w-right,crosshair.y);ctx.stroke();ctx.setLineDash([])}
  $('range').textContent=data.length+' / '+candles.length+' · '+tfLabel(tf)+' · UTC';
