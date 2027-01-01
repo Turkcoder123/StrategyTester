@@ -236,7 +236,8 @@ def latest_timestamp(data_dir: Path, side: str = "B") -> int:
 
 
 def run_once(data_dir: Path, since: dt.datetime | None = None,
-             side: str = "B", timeout: float = 20.0) -> int:
+             side: str = "B", timeout: float = 20.0,
+             progress: Callable[[dt.datetime, dt.datetime, int, int], None] | None = None) -> int:
     """Download missing candles and return the number of rows stored."""
     last_ms = latest_timestamp(data_dir, side)
     if last_ms:
@@ -253,7 +254,7 @@ def run_once(data_dir: Path, since: dt.datetime | None = None,
         done_seconds = max(0.0, min(total_seconds, (current - start).total_seconds()))
         percent = min(100.0, done_seconds / total_seconds * 100)
         print(f"\\rDownloading BID/ASK M1: {percent:6.2f}% | {current:%Y-%m-%d %H:%M} / {target:%Y-%m-%d %H:%M} UTC | {fetched:,} candles fetched | page {pages}", end="", flush=True)
-    rows = fetch_range(start, end, side=side, timeout=timeout, progress=show_progress)
+    rows = fetch_range(start, end, side=side, timeout=timeout, progress=progress or show_progress)
     if rows:
         print(flush=True)
     return store_rows(data_dir, rows, side)
