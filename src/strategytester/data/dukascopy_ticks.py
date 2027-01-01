@@ -168,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(UTC), help="UTC end; defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--pause", type=float, default=0.0)\n    parser.add_argument("--workers", type=int, default=4, help="parallel hourly downloads (1-16; default: 4)")
+    parser.add_argument("--pause", type=float, default=0.0)
+    parser.add_argument("--workers", type=int, default=4, help="parallel hourly downloads (1-16; default: 4)")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
     if args.status:
