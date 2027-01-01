@@ -298,7 +298,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None,
+         on_update: Callable[[Path, int, str], None] | None = None) -> int:
+    """Run the updater; optional callback runs after each successful update."""
     args = build_parser().parse_args(argv)
     if args.interval <= 0 or args.timeout <= 0:
         print("interval and timeout must be positive", file=sys.stderr)
@@ -310,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def update() -> None:
         added = run_once(args.data_dir, args.since, side, args.timeout)
+        if on_update is not None and added:
+            on_update(args.data_dir, added, side)
         if not args.quiet:
             print(f"Stored {added:,} new XAUUSD M1 candles." if added
                   else "XAUUSD data is already up to date.", flush=True)
