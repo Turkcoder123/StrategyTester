@@ -51,7 +51,7 @@ class SMCTests(unittest.TestCase):
 
     def test_short_input_returns_empty_shapes(self):
         result = analyze([self.candle(0, 1, 2, 0, 1)], swing_length=2)
-        self.assertEqual(result, {"swings": [], "structure": [], "fvg": [], "order_blocks": []})
+        self.assertEqual(result, {"swings": [], "structure": [], "fvg": [], "order_blocks": [], "liquidity": [], "dealing_range": None})
 
 
 if __name__ == "__main__":
