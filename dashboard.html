@@ -1,130 +1,79 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StrategyTester — XAUUSD Market Monitor</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>StrategyTester · XAUUSD</title>
 <style>
-:root{color-scheme:dark;--bg:#090d14;--panel:#101722;--panel2:#0c131d;--line:#202c3a;--muted:#8493a7;--text:#e7edf5;--green:#20c997;--red:#f06b78;--blue:#70a7ff;--gold:#e7bd70}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
-.app{max-width:1600px;margin:auto;padding:22px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.brand{display:flex;align-items:center;gap:12px}.mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#d7a85d,#8c6631);display:grid;place-items:center;color:#111;font-weight:900}.brand h1{font-size:17px;margin:0;letter-spacing:.2px}.sub{color:var(--muted);font-size:12px}.topright{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 11px;color:var(--muted);font-size:12px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-right:7px}.demo{color:var(--gold);border-color:#665333}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}.metric,.panel,.layer{background:var(--panel);border:1px solid var(--line);border-radius:13px}.metric{padding:14px 16px}.metric .label{color:var(--muted);font-size:12px}.metric strong{display:block;font-size:21px;margin-top:5px;font-weight:650;letter-spacing:-.4px}.positive{color:var(--green)}.negative{color:var(--red)}
-.layers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}.layer{padding:14px 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.layer h3{font-size:13px;margin:0 0 4px}.layer p{font-size:11px;color:var(--muted);margin:0}.status{font-size:10px;white-space:nowrap;border-radius:20px;padding:4px 8px;background:#252b31;color:#b6c0cc}.status.ready{background:#15342f;color:#71d8b8}.status.off{background:#3a2e1b;color:#e9c27d}
-.panel{overflow:hidden}.chart-head{padding:15px 17px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.instrument{display:flex;align-items:center;gap:10px}.instrument h2{font-size:16px;margin:0}.instrument .tag{font-size:10px;color:var(--gold);border:1px solid #59482d;padding:3px 7px;border-radius:5px}.price{font-size:18px;font-weight:650}.controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.btn,select{background:#172231;border:1px solid #2a394b;color:var(--text);padding:7px 10px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}.btn:hover,.btn.active{border-color:#7398c7;background:#1c2b3e}.btn.primary{background:#244b45;border-color:#2d7667}.chart-wrap{position:relative;background:var(--panel2);height:440px;touch-action:pan-y}.chart-wrap canvas{display:block;width:100%;height:100%;cursor:crosshair}.chart-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
-.toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);background:#0e1621}.control{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.control input{width:105px;accent-color:#78a8e8}.control output{color:var(--text);min-width:30px}.hint{margin-left:auto;color:#718198;font-size:11px}
-.bottom{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-top:14px}.info{padding:15px 17px}.info h3{margin:0 0 9px;font-size:13px}.info p{margin:0;color:var(--muted);font-size:12px}.feedrow{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #1d2835;font-size:11px}.feedrow:last-child{border:0}.progressbox{margin-top:12px;padding:10px 12px;background:#0b121b;border:1px solid var(--line);border-radius:8px}.progressmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px;margin-bottom:7px}.progresstrack{height:7px;background:#202b38;border-radius:8px;overflow:hidden}.progressfill{height:100%;width:0;background:linear-gradient(90deg,#70a7ff,#20c997);transition:width .25s ease}.feedrow span:last-child{color:var(--muted)}.logbox{margin-top:14px}.loghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.loglist{height:190px;overflow:auto;background:#080e16;border:1px solid var(--line);border-radius:8px;padding:8px;font:11px/1.55 ui-monospace,SFMono-Regular,monospace}.logline{display:flex;gap:9px;padding:2px 0;border-bottom:1px solid #14202c;overflow-wrap:anywhere}.logtime{color:#718198;white-space:nowrap}.loginfo{color:#a9c6e8}.logok{color:#65d6ad}.logwarn{color:#e7bd70}.logerror{color:#ff818d}
-@media(max-width:800px){.app{padding:13px}.metrics{grid-template-columns:repeat(2,1fr)}.layers{grid-template-columns:1fr}.chart-wrap{height:360px}.bottom{grid-template-columns:1fr}.top{align-items:flex-start}.topright{justify-content:flex-end}}
-@media(max-width:430px){.chart-wrap{height:310px}.metric strong{font-size:18px}.hint{width:100%;margin:0}}
-</style></head>
-<body><main class="app">
-<header class="top"><div class="brand"><div class="mark">ST</div><div><h1>StrategyTester</h1><div class="sub">XAUUSD · Market data monitor</div></div></div><div class="topright"><span class="pill demo" id="connectionBadge"><span class="dot"></span>CONNECTING TO LOCAL API</span><span class="pill">UTC <b id="clock">--:--:--</b></span></div></header>
-<section class="metrics">
-<div class="metric"><div class="label">LAST PRICE · BID</div><strong id="lastPrice">2,650.42</strong></div><div class="metric"><div class="label">SPREAD</div><strong id="spread">0.28</strong></div><div class="metric"><div class="label">SESSION CHANGE</div><strong class="positive" id="change">+0.42%</strong></div><div class="metric"><div class="label">VISIBLE TICKS</div><strong id="tickCount">1,284</strong></div>
-</section>
-<section class="layers">
-<div class="layer"><div><h3>01 · Historical archive</h3><p>Dukascopy M1 candles + hourly BI5 tick files</p></div><span class="status ready" id="histLayerStatus">CHECKING</span></div>
-<div class="layer"><div><h3>02 · Live feed</h3><p>Streaming bid/ask collector · provider adapter pending</p></div><span class="status off" id="liveLayerStatus">NOT CONNECTED</span></div>
-<div class="layer"><div><h3>03 · Recovery & backfill</h3><p>Gap detection, reconnect and missing-range repair</p></div><span class="status" id="recoveryLayerStatus">CHECKING</span></div>
-</section>
-<section class="panel">
-<div class="chart-head"><div><div class="instrument"><h2>XAU / USD</h2><span class="tag">SPOT GOLD</span></div><div class="sub" id="chartSubtitle">Loading local XAUUSD CSV data…</div></div><div class="controls"><button class="btn active tf" data-tf="1">1m</button><button class="btn tf" data-tf="5">5m</button><button class="btn tf" data-tf="15">15m</button><button class="btn" id="reset">Reset view</button><button class="btn" id="repair">Repair gaps</button><button class="btn primary" id="play">Ⅱ Auto refresh</button></div></div>
-<div class="chart-wrap" id="chartWrap"><canvas id="chart"></canvas></div>
-<div class="toolbar"><div class="control">Zoom <input id="zoom" type="range" min="35" max="150" value="85"><output id="zoomOut">85%</output></div><div class="control">Playback speed <input id="speed" type="range" min="1" max="10" value="3"><output id="speedOut">3×</output></div><div class="control"><input id="autoscroll" type="checkbox" checked> Auto-follow</div><div class="hint">Drag to pan · Wheel to zoom · Touch supported</div></div>
-<div class="chart-foot"><span>Local Python API · UTC timestamps</span><span id="rangeLabel">Showing latest candles</span></div>
-</section>
-<section class="bottom">
-<div class="panel info"><h3>Data pipeline status</h3><div class="feedrow"><span>Historical M1 / tick archive</span><span id="histStatus">Checking local files…</span></div><div class="feedrow"><span>Live bid / ask ingest endpoint</span><span id="liveStatus">No provider connected</span></div><div class="feedrow"><span>Intraday M1 gap detection / repair</span><span id="recoveryStatus">Checking…</span></div><div class="progressbox"><div class="progressmeta"><span id="updateProgressLabel">Data update · idle</span><b id="updateProgressPercent">0%</b></div><div class="progresstrack"><div class="progressfill" id="updateProgressBar"></div></div><div class="sub" id="updateProgressDetail" style="margin-top:7px">No update running</div></div></div>
-<div class="panel info"><h3>Data integrity note</h3><p>Chart reads local M1 CSV files through the Python API. Historical tick files supply bid/ask and spread information. Live ingest accepts provider-pushed ticks, but no external live provider is configured by default. Dukascopy quote-side volume is not centralized exchange trade volume or full order-book depth.</p></div>
-<div class="panel info logbox"><div class="loghead"><h3 style="margin:0">Connection & data logs</h3><button class="btn" id="clearLogs">Clear logs</button></div><div class="loglist" id="logList" aria-live="polite"><div class="logline"><span class="logtime">--:--:--</span><span class="loginfo">Dashboard loaded; waiting for connection check…</span></div></div></div>
-</section></main>
+:root{color-scheme:dark;--bg:#080c12;--panel:#0b111a;--line:#1d2938;--text:#e6edf5;--muted:#8090a4;--green:#20c997;--red:#f06b78;--gold:#e7bd70}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:13px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+.chart{position:relative;width:100%;height:100%;background:var(--panel);overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.overlay{position:absolute;z-index:2;display:flex;align-items:center;gap:5px;padding:6px;background:#0a111bdc;border:1px solid #263345;border-radius:8px;backdrop-filter:blur(10px)}
+.top-left{top:12px;left:12px}.top-right{top:12px;right:12px}.bottom-left{left:12px;bottom:12px;pointer-events:none}.bottom-right{right:12px;bottom:12px;pointer-events:none}
+button{appearance:none;border:1px solid transparent;background:transparent;color:#aebaca;padding:6px 9px;border-radius:5px;font:600 11px inherit;cursor:pointer}
+button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;border-color:#405773;color:#fff}
+.symbol{font-weight:750;letter-spacing:.3px;color:#f0f4f8;padding:0 7px}.divider{height:19px;width:1px;background:#2a3748;margin:0 3px}
+#state{font-size:10px;color:var(--muted);padding:0 7px}#state.online{color:var(--green)}#state.error{color:var(--red)}
+#crosshair{font-size:10px;color:#aab7c7}#range{font-size:10px;color:#8090a4}
+@media(max-width:520px){.top-left{top:8px;left:8px}.top-right{top:8px;right:8px}.overlay{padding:4px;gap:2px}.symbol{padding:0 4px}button{padding:6px 7px}.bottom-left{left:8px;bottom:8px}.bottom-right{right:8px;bottom:8px}}
+</style>
+</head>
+<body>
+<main class="chart" id="chartWrap">
+<canvas id="chart" aria-label="XAUUSD candlestick chart"></canvas>
+<div class="overlay top-left">
+<span class="symbol">XAUUSD</span><span class="divider"></span>
+<button class="tf active" data-tf="1">1m</button><button class="tf" data-tf="5">5m</button><button class="tf" data-tf="15">15m</button><button class="tf" data-tf="60">1h</button>
+</div>
+<div class="overlay top-right">
+<span id="state">CONNECTING</span><span class="divider"></span><button id="follow" class="active" title="Auto-follow latest candles">LIVE</button><button id="refresh" title="Refresh data">↻</button>
+</div>
+<div class="overlay bottom-left"><span id="crosshair">Drag: pan · Wheel/pinch: zoom · Double tap: reset</span></div>
+<div class="overlay bottom-right"><span id="range">Loading chart…</span></div>
+</main>
 <script>
-(()=> {
-const $=id=>document.getElementById(id),canvas=$('chart'),ctx=canvas.getContext('2d'),wrap=$('chartWrap');
-let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null,refreshing=false;
-function log(message,level='info'){
- const timestamp=new Date().toISOString(),text=String(message);
- const list=$('logList');
- if(list){const row=document.createElement('div');row.className='logline';const stamp=document.createElement('span');stamp.className='logtime';stamp.textContent=timestamp.slice(11,19);const msg=document.createElement('span');msg.className='log'+(level==='success'?'ok':level==='warning'?'warn':level==='error'?'error':'info');msg.textContent=text;row.append(stamp,msg);list.append(row);while(list.children.length>120)list.removeChild(list.firstChild);list.scrollTop=list.scrollHeight;}
- // Mirror every dashboard log to the Python process terminal.
- try{fetch('/api/logs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({timestamp,level,message:text}),keepalive:true}).catch(()=>{});}catch(_){}
-}
+(()=>{
+const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
+let candles=[],tf=1,zoom=85,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
-window.addEventListener('error',e=>log('Browser error: '+(e.message||'unknown')+' · '+(e.filename||'')+':'+(e.lineno||0),'error'));
-window.addEventListener('unhandledrejection',e=>log('Unhandled promise rejection: '+String(e.reason?.message||e.reason||'unknown'),'error'));
-async function api(path,opts){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{...opts,signal:controller.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,180));return await r.json()}catch(e){if(e.name==='AbortError')throw new Error('Request timeout after 12 seconds: '+path);throw e}finally{clearTimeout(timer)}}
-function resize(){const dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
-function updateMetrics(){
- const last=candles.at(-1),first=candles[0],tick=ticks.at(-1);
- $('lastPrice').textContent=tick?tick.bid.toFixed(2):(last?last.close.toFixed(2):'—');
- $('spread').textContent=tick?(tick.ask-tick.bid).toFixed(3):'—';
- let dayRows=candles.filter(x=>last&&new Date(x.time*1000).toISOString().slice(0,10)===new Date(last.time*1000).toISOString().slice(0,10));
- let base=dayRows[0]?.open||first?.open,change=last&&base?((last.close-base)/base*100):null;
- $('change').textContent=change===null?'—':(change>=0?'+':'')+change.toFixed(2)+'%';$('change').className=change===null?'':change>=0?'positive':'negative';
- $('tickCount').textContent=status?.ticks?.rows?.toLocaleString?.()??ticks.length.toLocaleString();
- const badge=$('connectionBadge');badge.innerHTML='<span class="dot"></span>'+(candles.length?'LOCAL DATA CONNECTED':'WAITING FOR DATA');badge.className='pill '+(candles.length?'':'demo');
- $('chartSubtitle').textContent=candles.length?'Dukascopy M1 CSV · '+tf+' minute aggregation · '+candles.length.toLocaleString()+' loaded candles':'No M1 CSV data found. Run the downloader, then refresh.';
- $('histStatus').textContent=status?status.m1.rows.toLocaleString()+' M1 · '+status.ticks.rows.toLocaleString()+' ticks':'Unavailable';$('histLayerStatus').textContent=status&&status.m1.rows?'DATA FOUND':'NO DATA';$('histLayerStatus').className='status '+(status&&status.m1.rows?'ready':'off');
- $('liveStatus').textContent=status?.live_provider==='not_configured'?'Ingest endpoint ready · provider not configured':'Unknown';$('liveLayerStatus').textContent='PROVIDER NEEDED';
- $('recoveryStatus').textContent=status?status.m1.gaps+' candidate gaps detected':'Unavailable';$('recoveryLayerStatus').textContent=status?'GAP SCAN READY':'UNAVAILABLE';$('recoveryLayerStatus').className='status '+(status?'ready':'off');
- const p=status?.update_progress||{};const pct=Math.max(0,Math.min(100,Number(p.percent)||0));$('updateProgressBar').style.width=pct+'%';$('updateProgressPercent').textContent=pct.toFixed(1)+'%';$('updateProgressLabel').textContent='M1 update · '+(p.stage||'idle');$('updateProgressDetail').textContent=p.message||'No update running';
-}
+async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
+function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function draw(){
  const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
- const left=64,right=62,top=18,bottom=30,volH=55,chartBottom=h-bottom-volH,chartH=chartBottom-top;
- const step=Math.max(3,Math.min(18,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
- ctx.font='10px system-ui';ctx.strokeStyle='#202b38';ctx.fillStyle='#8090a4';ctx.lineWidth=1;
- if(!data.length){ctx.fillStyle='#8493a7';ctx.font='13px system-ui';ctx.fillText('No local candle data. Start server.py and download M1 history.',left+12,h/2);$('rangeLabel').textContent='No data';return}
- let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.09||.5;min-=pad;max+=pad;const y=p=>top+(max-p)/(max-min)*chartH;
- for(let i=0;i<=5;i++){let yy=top+i*chartH/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText((max-i*(max-min)/5).toFixed(2),w-right+7,yy+3)}
- for(let i=0;i<=4;i++){let xx=left+i*(w-left-right)/4;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,chartBottom);ctx.stroke()}
- data.forEach((d,i)=>{let x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();let bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);let vh=Math.min(volH,d.volume/(Math.max(...data.map(z=>z.volume))||1)*volH);ctx.globalAlpha=.42;ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw,vh);ctx.globalAlpha=1});
- const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,60,18);ctx.fillStyle='#111';ctx.fillText(last.close.toFixed(2),w-right+4,ly+3);
- ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){let idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d)ctx.fillText(fmtTime(d.time),left+idx*step-12,h-8)}
- $('rangeLabel').textContent=data.length+' visible / '+candles.length+' loaded · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
-}
-async function refreshStatus(){
- try{
-  const next=await api('/api/status');
-  if(!next.status_pending){status=next;updateMetrics();draw();}
-  else if(!status){status=next;updateMetrics();}
- }catch(e){log('Status temporarily unavailable: '+e.message,'warning');}
+ const left=62,right=66,top=58,bottom=34,volH=Math.min(65,h*.15),chartBottom=h-bottom-volH,chartH=chartBottom-top;
+ const step=Math.max(3,Math.min(24,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
+ ctx.font='10px system-ui';ctx.strokeStyle='#202b38';ctx.fillStyle='#8291a5';ctx.lineWidth=1;
+ if(!data.length){ctx.fillStyle='#8291a5';ctx.font='13px system-ui';ctx.fillText('Waiting for XAUUSD candle data…',left+12,h/2);$('range').textContent='No candles';return}
+ let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.08||.5;min-=pad;max+=pad;const y=p=>top+(max-p)/(max-min)*chartH;
+ for(let i=0;i<=5;i++){const yy=top+i*chartH/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText((max-i*(max-min)/5).toFixed(2),w-right+7,yy+3)}
+ for(let i=0;i<=4;i++){const xx=left+i*(w-left-right)/4;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,chartBottom);ctx.stroke()}
+ const maxVol=Math.max(1,...data.map(z=>z.volume));
+ data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.38;ctx.fillRect(x-bw/2,chartBottom+volH-d.volume/maxVol*volH,bw,d.volume/maxVol*volH);ctx.globalAlpha=1});
+ const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,63,18);ctx.fillStyle='#111';ctx.font='10px system-ui';ctx.fillText(last.close.toFixed(2),w-right+4,ly+3);
+ ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){const idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d)ctx.fillText(fmtTime(d.time),left+idx*step-12,h-9)}
+ if(crosshair){ctx.strokeStyle='#77869a88';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(crosshair.x,top);ctx.lineTo(crosshair.x,chartBottom);ctx.moveTo(left,crosshair.y);ctx.lineTo(w-right,crosshair.y);ctx.stroke();ctx.setLineDash([])}
+ $('range').textContent=data.length+' / '+candles.length+' candles · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
 }
 async function refresh(){
- if(refreshing)return;
- refreshing=true;
- log('Connection check started: GET /api/health');
- $('connectionBadge').innerHTML='<span class="dot"></span>CONNECTING TO LOCAL API';$('connectionBadge').className='pill demo';
- try{
-  const health=await api('/api/health');log('API reachable · '+health.service+' · '+health.version,'success');
-  log('Requesting M1 candles (timeframe '+tf+'m)…');
-  const c=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=c.candles||[];log('M1 candles received: '+candles.length.toLocaleString(),'success');
-  log('Requesting latest stored ticks…');
-  const t=await api('/api/ticks?limit=2000');ticks=t.ticks||[];log('Tick rows received: '+ticks.length.toLocaleString(),'success');
-  await refreshStatus();
-  if($('autoscroll').checked)offset=0;
-  updateMetrics();draw();lastFetch=Date.now();
- }catch(e){
-  log('Connection/data request failed: '+e.message,'error');
-  $('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('connectionBadge').className='pill';
-  $('histStatus').textContent='API unavailable';draw();
- }finally{refreshing=false}
+ if(refreshing)return;refreshing=true;
+ try{const data=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=data.candles||[];$('state').textContent=candles.length?'CONNECTED':'NO DATA';$('state').className=candles.length?'online':'error';if(follow)offset=0;draw()}
+ catch(e){$('state').textContent='OFFLINE';$('state').className='error'}
+ finally{refreshing=false}
 }
-function schedule(){
- if(refreshTimer)clearTimeout(refreshTimer);
- const tick=async()=>{if(playing&&!refreshing)await refresh();refreshTimer=setTimeout(tick,Math.max(3000,6000/speed));};
- refreshTimer=setTimeout(tick,Math.max(3000,6000/speed));
-}
-wrap.addEventListener('pointerdown',e=>{drag={x:e.clientX,offset};wrap.setPointerCapture(e.pointerId)});
-wrap.addEventListener('pointermove',e=>{if(drag){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/Math.max(3,zoom/8))));$('autoscroll').checked=false;draw()}});
-wrap.addEventListener('pointerup',()=>drag=null);wrap.addEventListener('pointercancel',()=>drag=null);
-wrap.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(35,Math.min(150,zoom+(e.deltaY<0?5:-5)));$('zoom').value=zoom;$('zoomOut').textContent=zoom+'%';draw()},{passive:false});
-$('zoom').addEventListener('input',e=>{zoom=+e.target.value;$('zoomOut').textContent=zoom+'%';draw()});
-$('speed').addEventListener('input',e=>{speed=+e.target.value;$('speedOut').textContent=speed+'×';schedule()});
-$('play').addEventListener('click',()=>{playing=!playing;log('Auto refresh '+(playing?'resumed':'paused'));$('play').textContent=playing?'Ⅱ Auto refresh':'▶ Resume refresh';$('play').classList.toggle('active',!playing);if(playing)refresh()});
-$('reset').addEventListener('click',()=>{offset=0;$('autoscroll').checked=true;zoom=85;$('zoom').value=85;$('zoomOut').textContent='85%';draw()});
-$('repair').addEventListener('click',async()=>{log('User requested M1 gap repair');const b=$('repair');b.disabled=true;b.textContent='Repairing…';try{const r=await api('/api/repair',{method:'POST'});b.textContent='Added '+r.candles_added+' candles';log('Gap repair completed · '+r.candles_added+' candles added','success');await refresh()}catch(e){b.textContent='Repair failed';log('Gap repair failed: '+e.message,'error');alert('Gap repair failed: '+e.message)}finally{setTimeout(()=>{b.textContent='Repair gaps';b.disabled=false},3500)}});
-document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;offset=0;log('Timeframe changed to '+tf+'m');await refresh()}));
-function clock(){$('clock').textContent=new Date().toISOString().slice(11,19)}
-$('clearLogs').addEventListener('click',()=>{$('logList').innerHTML='';log('Log cleared by user')});
-clock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();setInterval(()=>{if(!refreshing)refreshStatus()},5000);window.addEventListener('resize',resize);
+function setTimeframe(value){tf=value;document.querySelectorAll('.tf').forEach(b=>b.classList.toggle('active',+b.dataset.tf===tf));offset=0;refresh()}
+document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',()=>setTimeframe(+b.dataset.tf)));
+$('follow').addEventListener('click',()=>{follow=!follow;$('follow').classList.toggle('active',follow);$('follow').textContent=follow?'LIVE':'PAUSED';if(follow){offset=0;draw()}});
+$('refresh').addEventListener('click',refresh);
+canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,offset};canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointermove',e=>{const rect=canvas.getBoundingClientRect();crosshair={x:e.clientX-rect.left,y:e.clientY-rect.top};if(drag){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/Math.max(3,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}draw()});
+canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);canvas.addEventListener('pointerleave',()=>{if(!drag){crosshair=null;draw()}});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(24,Math.min(220,zoom+(e.deltaY<0?6:-6)));draw()},{passive:false});
+canvas.addEventListener('dblclick',()=>{offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
+let lastTap=0;canvas.addEventListener('touchend',()=>{const now=Date.now();if(now-lastTap<300){offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()}lastTap=now},{passive:true});
+window.addEventListener('resize',resize);
+resize();refresh();refreshTimer=setInterval(()=>{if(follow)refresh()},5000);
 })();
-</script></body></html>
+</script>
+</body>
+</html>
