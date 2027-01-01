@@ -35,11 +35,11 @@ def _reverse_lines(path: Path, block_size=65536):
             size = min(block_size, position)
             position -= size
             f.seek(position)
-            parts = (f.read(size) + remainder).split(b"\\n")
+            parts = (f.read(size) + remainder).split(b"\n")
             remainder = parts.pop(0)
             for line in reversed(parts):
                 if line:
-                    yield line.decode("utf-8").rstrip("\\r")
+                    yield line.decode("utf-8").rstrip("\r")
         if remainder:
             yield remainder.decode("utf-8").rstrip("\\r")
 
