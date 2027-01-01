@@ -45,7 +45,7 @@ def decode_archive(payload: bytes, hour: dt.datetime) -> list[list]:
                      ask_i / PRICE_DIVISOR, bid_vol, ask_vol])
     return rows
 
-def fetch_hour(hour: dt.datetime, timeout: float = 30.0, retries: int = 3) -> list[list]:
+def fetch_hour(hour: dt.datetime, timeout: float = 60.0, retries: int = 5) -> list[list]:
     url = archive_url(hour)
     last_error = None
     for attempt in range(max(1, retries)):
@@ -60,7 +60,9 @@ def fetch_hour(hour: dt.datetime, timeout: float = 30.0, retries: int = 3) -> li
         except (OSError, TickFeedError) as exc:
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt + 1 < retries:
-            time.sleep(min(2 ** attempt, 8))
+            delay = min(2 ** (attempt + 1), 30)
+            print(f"\\n[ TICKS ] Temporary download error; retry {attempt + 2}/{retries} in {delay}s: {last_error}", flush=True)
+            time.sleep(delay)
     raise TickFeedError(f"Failed to fetch {url}: {last_error}")
 
 def month_path(data_dir: Path, stamp_ms: int) -> Path:
