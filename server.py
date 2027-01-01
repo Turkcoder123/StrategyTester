@@ -460,6 +460,21 @@ def make_handler(data_dir: Path):
             if parsed.path=="/api/health":
                 return self.send_json({"ok":True,"service":"StrategyTester API","version":"1.0","server_time":int(time.time())})
             if parsed.path=="/api/status": return self.send_json(get_status(data_dir))
+            if parsed.path=="/api/smc":
+                try:
+                    tf = int(q.get("timeframe", ["1"])[0])
+                    limit = max(50, min(5000, int(q.get("limit", ["5000"])[0])))
+                except ValueError:
+                    return self.send_json({"error": "invalid timeframe/limit"}, 400)
+                if tf not in CACHE_TIMEFRAMES:
+                    return self.send_json({"error": "unsupported timeframe"}, 400)
+                started = time.perf_counter()
+                from strategytester.smc import analyze
+                rows = get_cached_candles(data_dir, tf)
+                result = analyze(rows[-limit:])
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                print(f"[PERF] smc tf={tf} candles={min(len(rows), limit)} elapsed_ms={elapsed_ms:.1f}", flush=True)
+                return self.send_json({"timeframe": tf, **result})
             if parsed.path=="/api/candles":
                 try: tf=max(1,min(240,int(q.get("timeframe",["1"])[0])));limit=max(1,min(5000,int(q.get("limit",["1200"])[0])))
                 except ValueError: return self.send_json({"error":"invalid timeframe/limit"},400)
