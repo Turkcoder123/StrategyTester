@@ -66,11 +66,30 @@ def collect_xauusd(
 
     for label, side in (("m1_bid", "B"), ("m1_ask", "A")):
         cursor = _next_candle_start(data_dir, start, side)
+        print(f"\\n[{label.upper()}] Preparing {cursor:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M} UTC", flush=True)
         if cursor >= end:
             added = 0
+            print(f"[{label.upper()}] Already up to date (100%).", flush=True)
         else:
-            rows = dukascopy.fetch_range(cursor, end, side=side, timeout=timeout)
+            target_seconds = max(1.0, (end - cursor).total_seconds())
+
+            def show_progress(current, target, fetched, pages):
+                elapsed_seconds = max(0.0, (current - cursor).total_seconds())
+                percent = min(100.0, elapsed_seconds / target_seconds * 100.0)
+                print(
+                    f"\\r[{label.upper()}] {percent:6.2f}% | "
+                    f"{current:%Y-%m-%d %H:%M} / {target:%Y-%m-%d %H:%M} UTC | "
+                    f"{fetched:,} candles fetched | page {pages}",
+                    end="", flush=True,
+                )
+
+            rows = dukascopy.fetch_range(
+                cursor, end, side=side, timeout=timeout, progress=show_progress
+            )
+            if rows:
+                print(flush=True)
             added = dukascopy.store_rows(data_dir, rows, side=side)
+            print(f"[{label.upper()}] Saved {added:,} new candles.", flush=True)
         report["datasets"][label] = {
             "rows_added": added,
             "stored_status": dukascopy.status(data_dir, side),
