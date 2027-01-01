@@ -11,7 +11,7 @@
 .layers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}.layer{padding:14px 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.layer h3{font-size:13px;margin:0 0 4px}.layer p{font-size:11px;color:var(--muted);margin:0}.status{font-size:10px;white-space:nowrap;border-radius:20px;padding:4px 8px;background:#252b31;color:#b6c0cc}.status.ready{background:#15342f;color:#71d8b8}.status.off{background:#3a2e1b;color:#e9c27d}
 .panel{overflow:hidden}.chart-head{padding:15px 17px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.instrument{display:flex;align-items:center;gap:10px}.instrument h2{font-size:16px;margin:0}.instrument .tag{font-size:10px;color:var(--gold);border:1px solid #59482d;padding:3px 7px;border-radius:5px}.price{font-size:18px;font-weight:650}.controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.btn,select{background:#172231;border:1px solid #2a394b;color:var(--text);padding:7px 10px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}.btn:hover,.btn.active{border-color:#7398c7;background:#1c2b3e}.btn.primary{background:#244b45;border-color:#2d7667}.chart-wrap{position:relative;background:var(--panel2);height:440px;touch-action:pan-y}.chart-wrap canvas{display:block;width:100%;height:100%;cursor:crosshair}.chart-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
 .toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);background:#0e1621}.control{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}.control input{width:105px;accent-color:#78a8e8}.control output{color:var(--text);min-width:30px}.hint{margin-left:auto;color:#718198;font-size:11px}
-.bottom{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-top:14px}.info{padding:15px 17px}.info h3{margin:0 0 9px;font-size:13px}.info p{margin:0;color:var(--muted);font-size:12px}.feedrow{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #1d2835;font-size:11px}.feedrow:last-child{border:0}.progressbox{margin-top:12px;padding:10px 12px;background:#0b121b;border:1px solid var(--line);border-radius:8px}.progressmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px;margin-bottom:7px}.progresstrack{height:7px;background:#202b38;border-radius:8px;overflow:hidden}.progressfill{height:100%;width:0;background:linear-gradient(90deg,#70a7ff,#20c997);transition:width .25s ease}.feedrow span:last-child{color:var(--muted)}
+.bottom{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;margin-top:14px}.info{padding:15px 17px}.info h3{margin:0 0 9px;font-size:13px}.info p{margin:0;color:var(--muted);font-size:12px}.feedrow{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #1d2835;font-size:11px}.feedrow:last-child{border:0}.progressbox{margin-top:12px;padding:10px 12px;background:#0b121b;border:1px solid var(--line);border-radius:8px}.progressmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px;margin-bottom:7px}.progresstrack{height:7px;background:#202b38;border-radius:8px;overflow:hidden}.progressfill{height:100%;width:0;background:linear-gradient(90deg,#70a7ff,#20c997);transition:width .25s ease}.feedrow span:last-child{color:var(--muted)}.logbox{margin-top:14px}.loghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.loglist{height:190px;overflow:auto;background:#080e16;border:1px solid var(--line);border-radius:8px;padding:8px;font:11px/1.55 ui-monospace,SFMono-Regular,monospace}.logline{display:flex;gap:9px;padding:2px 0;border-bottom:1px solid #14202c;overflow-wrap:anywhere}.logtime{color:#718198;white-space:nowrap}.loginfo{color:#a9c6e8}.logok{color:#65d6ad}.logwarn{color:#e7bd70}.logerror{color:#ff818d}
 @media(max-width:800px){.app{padding:13px}.metrics{grid-template-columns:repeat(2,1fr)}.layers{grid-template-columns:1fr}.chart-wrap{height:360px}.bottom{grid-template-columns:1fr}.top{align-items:flex-start}.topright{justify-content:flex-end}}
 @media(max-width:430px){.chart-wrap{height:310px}.metric strong{font-size:18px}.hint{width:100%;margin:0}}
 </style></head>
@@ -34,13 +34,14 @@
 <section class="bottom">
 <div class="panel info"><h3>Data pipeline status</h3><div class="feedrow"><span>Historical M1 / tick archive</span><span id="histStatus">Checking local files…</span></div><div class="feedrow"><span>Live bid / ask ingest endpoint</span><span id="liveStatus">No provider connected</span></div><div class="feedrow"><span>Intraday M1 gap detection / repair</span><span id="recoveryStatus">Checking…</span></div><div class="progressbox"><div class="progressmeta"><span id="updateProgressLabel">Data update · idle</span><b id="updateProgressPercent">0%</b></div><div class="progresstrack"><div class="progressfill" id="updateProgressBar"></div></div><div class="sub" id="updateProgressDetail" style="margin-top:7px">No update running</div></div></div>
 <div class="panel info"><h3>Data integrity note</h3><p>Chart reads local M1 CSV files through the Python API. Historical tick files supply bid/ask and spread information. Live ingest accepts provider-pushed ticks, but no external live provider is configured by default. Dukascopy quote-side volume is not centralized exchange trade volume or full order-book depth.</p></div>
+<div class="panel info logbox"><div class="loghead"><h3 style="margin:0">Connection & data logs</h3><button class="btn" id="clearLogs">Clear logs</button></div><div class="loglist" id="logList" aria-live="polite"><div class="logline"><span class="logtime">--:--:--</span><span class="loginfo">Dashboard loaded; waiting for connection check…</span></div></div></div>
 </section></main>
 <script>
 (()=> {
 const $=id=>document.getElementById(id),canvas=$('chart'),ctx=canvas.getContext('2d'),wrap=$('chartWrap');
-let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null;
+let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null,refreshing=false;\nfunction log(message,level='info'){const list=$('logList');if(!list)return;const row=document.createElement('div');row.className='logline';const stamp=document.createElement('span');stamp.className='logtime';stamp.textContent=new Date().toISOString().slice(11,19);const msg=document.createElement('span');msg.className='log'+(level==='success'?'ok':level==='warning'?'warn':level==='error'?'error':'info');msg.textContent=message;row.append(stamp,msg);list.append(row);while(list.children.length>120)list.removeChild(list.firstChild);list.scrollTop=list.scrollHeight;}
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
-async function api(path,opts){const r=await fetch(path,opts);if(!r.ok)throw new Error((await r.text()).slice(0,180));return r.json()}
+async function api(path,opts){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{...opts,signal:controller.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,180));return await r.json()}catch(e){if(e.name==='AbortError')throw new Error('Request timeout after 12 seconds: '+path);throw e}finally{clearTimeout(timer)}}
 function resize(){const dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function updateMetrics(){
  const last=candles.at(-1),first=candles[0],tick=ticks.at(-1);
@@ -72,8 +73,21 @@ function draw(){
  $('rangeLabel').textContent=data.length+' visible / '+candles.length+' loaded · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
 }
 async function refresh(){
- try{const [c,t,s]=await Promise.all([api('/api/candles?timeframe='+tf+'&limit=5000'),api('/api/ticks?limit=2000'),api('/api/status')]);candles=c.candles;ticks=t.ticks;status=s;if($('autoscroll').checked)offset=0;updateMetrics();draw();lastFetch=Date.now()}
- catch(e){$('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('chartSubtitle').textContent='Cannot reach local Python API: '+e.message;$('histStatus').textContent='API unavailable';draw()}
+ if(refreshing){log('Refresh skipped: previous request is still running.','warning');return}
+ refreshing=true;const started=Date.now();log('Connection check started: GET /api/health');
+ $('connectionBadge').innerHTML='<span class="dot"></span>CONNECTING TO LOCAL API';$('connectionBadge').className='pill demo';
+ try{
+  const health=await api('/api/health');log('API reachable · '+health.service+' · '+health.version,'success');
+  log('Requesting M1 candles (timeframe '+tf+'m)…');
+  const c=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=c.candles||[];log('M1 candles received: '+candles.length.toLocaleString(),'success');
+  log('Requesting latest stored ticks…');
+  const t=await api('/api/ticks?limit=2000');ticks=t.ticks||[];log('Tick rows received: '+ticks.length.toLocaleString(),'success');
+  log('Requesting data status and update progress…');
+  status=await api('/api/status');log('Status received · '+(status.m1?.rows||0).toLocaleString()+' M1 rows · '+(status.ticks?.rows||0).toLocaleString()+' ticks · '+(Date.now()-started)+' ms','success');
+  if($('autoscroll').checked)offset=0;updateMetrics();draw();lastFetch=Date.now();
+ }catch(e){
+  log('Connection/data request failed: '+e.message,'error');$('connectionBadge').innerHTML='<span class="dot"></span>API OFFLINE';$('connectionBadge').className='pill';$('chartSubtitle').textContent='Local API error: '+e.message;$('histStatus').textContent='API unavailable';draw()
+ }finally{refreshing=false}
 }
 function schedule(){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(playing)refresh()},Math.max(1000,6000/speed))}
 wrap.addEventListener('pointerdown',e=>{drag={x:e.clientX,offset};wrap.setPointerCapture(e.pointerId)});
@@ -87,6 +101,6 @@ $('reset').addEventListener('click',()=>{offset=0;$('autoscroll').checked=true;z
 $('repair').addEventListener('click',async()=>{const b=$('repair');b.disabled=true;b.textContent='Repairing…';try{const r=await api('/api/repair',{method:'POST'});b.textContent='Added '+r.candles_added+' candles';await refresh()}catch(e){b.textContent='Repair failed';alert('Gap repair failed: '+e.message)}finally{setTimeout(()=>{b.textContent='Repair gaps';b.disabled=false},3500)}});
 document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;offset=0;await refresh()}));
 function clock(){$('clock').textContent=new Date().toISOString().slice(11,19)}
-clock();setInterval(clock,1000);resize();refresh();schedule();window.addEventListener('resize',resize);
+$('clearLogs').addEventListener('click',()=>{$('logList').innerHTML='';log('Log cleared by user')});\nclock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();window.addEventListener('resize',resize);
 })();
 </script></body></html>
