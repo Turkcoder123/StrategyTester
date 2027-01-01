@@ -1,4 +1,5 @@
 import csv, datetime as dt, lzma, struct, tempfile, unittest, sys
+from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from strategytester.data import dukascopy_ticks as ticks
@@ -26,6 +27,23 @@ class DukascopyTickTests(unittest.TestCase):
                 data = list(csv.DictReader(handle))
             self.assertEqual(len(data), 1)
             self.assertEqual(data[0]["bid"], "2299")
+
+
+    def test_download_range_uses_parallel_workers(self):
+        start = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+        end = start + dt.timedelta(hours=5)
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(ticks, 'fetch_hour', return_value=[]) as fetch, patch.object(ticks, 'store_rows', return_value=0):
+                hours, count = ticks.download_range(Path(temp), start, end, workers=3, pause=0)
+        self.assertEqual(hours, 5)
+        self.assertEqual(count, 0)
+        self.assertEqual(fetch.call_count, 5)
+
+    def test_download_range_rejects_invalid_worker_count(self):
+        start = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                ticks.download_range(Path(temp), start, start + dt.timedelta(hours=1), workers=0)
 
 if __name__ == "__main__":
     unittest.main()
