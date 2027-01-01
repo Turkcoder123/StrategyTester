@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>StrategyTester · XAUUSD</title>
 <style>
-:root{color-scheme:dark;--bg:#080c12;--panel:#0b111a;--line:#1d2938;--text:#e6edf5;--muted:#8090a4;--green:#20c997;--red:#f06b78;--gold:#e7bd70}
+:root{color-scheme:dark;--bg:#03060a;--panel:#05090f;--line:#131c28;--text:#e6edf5;--muted:#8090a4;--green:#20c997;--red:#f06b78;--gold:#e7bd70}
 *{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:13px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
 .chart{position:relative;width:100%;height:100%;background:var(--panel);overflow:hidden}
 canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
@@ -24,37 +24,46 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <canvas id="chart" aria-label="XAUUSD candlestick chart"></canvas>
 <div class="overlay top-left">
 <span class="symbol">XAUUSD</span><span class="divider"></span>
-<button class="tf active" data-tf="1">1m</button><button class="tf" data-tf="5">5m</button><button class="tf" data-tf="15">15m</button><button class="tf" data-tf="60">1h</button>
+<button class="tf active" data-tf="1">1m</button><button class="tf" data-tf="5">5m</button><button class="tf" data-tf="15">15m</button><button class="tf" data-tf="30">30m</button><button class="tf" data-tf="60">1h</button><button class="tf" data-tf="240">4h</button>
 </div>
 <div class="overlay top-right">
 <span id="state">CONNECTING</span><span class="divider"></span><button id="follow" class="active" title="Auto-follow latest candles">LIVE</button><button id="refresh" title="Refresh data">↻</button>
 </div>
-<div class="overlay bottom-left"><span id="crosshair">Drag: pan · Wheel/pinch: zoom · Double tap: reset</span></div>
+<div class="overlay bottom-left"><span id="crosshair">Drag: pan · Pinch/wheel: zoom · Double tap: reset</span></div>
 <div class="overlay bottom-right"><span id="range">Loading chart…</span></div>
 </main>
 <script>
 (()=>{
 const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
-let candles=[],tf=1,zoom=85,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;
+let candles=[],tf=1,zoom=85,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function draw(){
  const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
- const left=62,right=66,top=58,bottom=34,volH=Math.min(65,h*.15),chartBottom=h-bottom-volH,chartH=chartBottom-top;
+ const left=18,right=88,top=58,bottom=48,volH=Math.min(58,h*.13),chartBottom=h-bottom-volH,chartH=chartBottom-top;
  const step=Math.max(3,Math.min(24,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
- ctx.font='10px system-ui';ctx.strokeStyle='#202b38';ctx.fillStyle='#8291a5';ctx.lineWidth=1;
- if(!data.length){ctx.fillStyle='#8291a5';ctx.font='13px system-ui';ctx.fillText('Waiting for XAUUSD candle data…',left+12,h/2);$('range').textContent='No candles';return}
- let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.08||.5;min-=pad;max+=pad;const y=p=>top+(max-p)/(max-min)*chartH;
- for(let i=0;i<=5;i++){const yy=top+i*chartH/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText((max-i*(max-min)/5).toFixed(2),w-right+7,yy+3)}
- for(let i=0;i<=4;i++){const xx=left+i*(w-left-right)/4;ctx.beginPath();ctx.moveTo(xx,top);ctx.lineTo(xx,chartBottom);ctx.stroke()}
+ ctx.font='10px system-ui';ctx.lineWidth=1;
+ if(!data.length){ctx.fillStyle='#718096';ctx.font='13px system-ui';ctx.fillText('Waiting for XAUUSD candle data…',left+12,h/2);$('range').textContent='No candles';return}
+ // Recompute the visible price range on every pan/zoom so the chart stays vertically autoscaled.
+ let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.07||.5;min-=pad;max+=pad;
+ const y=p=>top+(max-p)/(max-min)*chartH;
+ // Eight evenly spaced price levels make the right axis denser and easier to read.
+ ctx.strokeStyle='#17212e';ctx.fillStyle='#9aa8b9';
+ for(let i=0;i<=8;i++){const value=max-i*(max-min)/8,yy=top+i*chartH/8;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(value.toFixed(2),w-right+7,yy+3)}
  const maxVol=Math.max(1,...data.map(z=>z.volume));
- data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.38;ctx.fillRect(x-bw/2,chartBottom+volH-d.volume/maxVol*volH,bw,d.volume/maxVol*volH);ctx.globalAlpha=1});
- const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,63,18);ctx.fillStyle='#111';ctx.font='10px system-ui';ctx.fillText(last.close.toFixed(2),w-right+4,ly+3);
- ctx.fillStyle='#77869a';ctx.fillText('VOL',10,chartBottom+15);for(let i=0;i<5;i++){const idx=Math.floor(i*(data.length-1)/4),d=data[idx];if(d)ctx.fillText(fmtTime(d.time),left+idx*step-12,h-9)}
+ data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.32;ctx.fillRect(x-bw/2,chartBottom+volH-d.volume/maxVol*volH,bw,d.volume/maxVol*volH);ctx.globalAlpha=1});
+ // Last price marker and line.
+ const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,83,18);ctx.fillStyle='#10151d';ctx.font='10px system-ui';ctx.fillText(last.close.toFixed(2),w-right+5,ly+3);
+ // UTC time axis along the bottom, matching the price scale on the right.
+ ctx.strokeStyle='#17212e';ctx.beginPath();ctx.moveTo(left,chartBottom+volH+2);ctx.lineTo(w-right,chartBottom+volH+2);ctx.stroke();
+ const tickCount=Math.max(2,Math.floor((w-left-right)/105));
+ for(let i=0;i<=tickCount;i++){const idx=Math.min(data.length-1,Math.round(i*(data.length-1)/tickCount)),d=data[idx];if(!d)continue;const x=left+idx*step+step/2;ctx.strokeStyle='#344254';ctx.beginPath();ctx.moveTo(x,chartBottom+volH+2);ctx.lineTo(x,chartBottom+volH+7);ctx.stroke();ctx.fillStyle='#9aa8b9';ctx.textAlign=i===0?'left':i===tickCount?'right':'center';ctx.fillText(new Date(d.time*1000).toISOString().slice(5,16).replace('T',' '),x,h-9)}
+ ctx.textAlign='left';ctx.fillStyle='#718096';ctx.fillText('VOL',left,chartBottom+13);
  if(crosshair){ctx.strokeStyle='#77869a88';ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(crosshair.x,top);ctx.lineTo(crosshair.x,chartBottom);ctx.moveTo(left,crosshair.y);ctx.lineTo(w-right,crosshair.y);ctx.stroke();ctx.setLineDash([])}
- $('range').textContent=data.length+' / '+candles.length+' candles · '+tf+'m · '+new Date(data[0].time*1000).toISOString().slice(0,16)+' UTC';
+ $('range').textContent=data.length+' / '+candles.length+' · '+tfLabel(tf)+' · UTC';
 }
+function tfLabel(v){return v>=60?(v/60)+'h':v+'m'}
 async function refresh(){
  if(refreshing)return;refreshing=true;
  try{const data=await api('/api/candles?timeframe='+tf+'&limit=5000');candles=data.candles||[];$('state').textContent=candles.length?'CONNECTED':'NO DATA';$('state').className=candles.length?'online':'error';if(follow)offset=0;draw()}
@@ -65,9 +74,20 @@ function setTimeframe(value){tf=value;document.querySelectorAll('.tf').forEach(b
 document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',()=>setTimeframe(+b.dataset.tf)));
 $('follow').addEventListener('click',()=>{follow=!follow;$('follow').classList.toggle('active',follow);$('follow').textContent=follow?'LIVE':'PAUSED';if(follow){offset=0;draw()}});
 $('refresh').addEventListener('click',refresh);
-canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,offset};canvas.setPointerCapture(e.pointerId)});
-canvas.addEventListener('pointermove',e=>{const rect=canvas.getBoundingClientRect();crosshair={x:e.clientX-rect.left,y:e.clientY-rect.top};if(drag){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((drag.x-e.clientX)/Math.max(3,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}draw()});
-canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);canvas.addEventListener('pointerleave',()=>{if(!drag){crosshair=null;draw()}});
+canvas.addEventListener('pointerdown',e=>{
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);
+ if(pointers.size===2){const pts=[...pointers.values()];pinchStart={distance:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),zoom};drag=null;return}
+ if(pointers.size===1)drag={x:e.clientX,y:e.clientY,offset};
+});
+canvas.addEventListener('pointermove',e=>{
+ const rect=canvas.getBoundingClientRect();crosshair={x:e.clientX-rect.left,y:e.clientY-rect.top};
+ if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size>=2){const pts=[...pointers.values()],distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(pinchStart){zoom=Math.max(24,Math.min(260,pinchStart.zoom*distance/Math.max(1,pinchStart.distance)));}drag=null;draw();return}
+ if(drag&&pointers.size===1){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((e.clientX-drag.x)/Math.max(3,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}draw();
+});
+function releasePointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinchStart=null;if(!pointers.size)drag=null}
+canvas.addEventListener('pointerup',releasePointer);canvas.addEventListener('pointercancel',releasePointer);
+canvas.addEventListener('pointerleave',()=>{if(!drag){crosshair=null;draw()}});
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(24,Math.min(220,zoom+(e.deltaY<0?6:-6)));draw()},{passive:false});
 canvas.addEventListener('dblclick',()=>{offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
 let lastTap=0;canvas.addEventListener('touchend',()=>{const now=Date.now();if(now-lastTap<300){offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()}lastTap=now},{passive:true});
