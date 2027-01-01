@@ -41,7 +41,7 @@ def _reverse_lines(path: Path, block_size=65536):
                 if line:
                     yield line.decode("utf-8").rstrip("\r")
         if remainder:
-            yield remainder.decode("utf-8").rstrip("\\r")
+            yield remainder.decode("utf-8").rstrip("\r")
 
 
 def load_candles(data_dir: Path, limit=None):
