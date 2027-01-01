@@ -116,74 +116,184 @@ def load_ticks(data_dir: Path, limit=2000):
     rows.sort(key=lambda item: item["time"])
     return rows
 
-def tick_summary(data_dir: Path):
-    folder=data_dir/"xauusd"/"ticks"
-    count=0;first=last=None
-    files=sorted(folder.glob("xauusd_ticks_????-??.csv")) if folder.exists() else []
-    for path in files:
-        with path.open("r",encoding="utf-8",newline="") as f:
-            for row in csv.DictReader(f):
-                stamp=row.get("timestamp")
-                if stamp:
-                    count+=1
-                    first=first or stamp
-                    last=stamp
-    return {"rows":count,"first":first,"last":last,"files":len(files)}
+def _is_gap(previous, stamp):
+    delta = stamp - previous
+    if delta <= 60 or delta >= 6 * 3600:
+        return False
+    ta = dt.datetime.fromtimestamp(previous, UTC)
+    tb = dt.datetime.fromtimestamp(stamp, UTC)
+    return ta.date() == tb.date() and ta.weekday() < 5
 
+
+# Per-file summaries mean a new/changed monthly file is the only file rescanned.
+_FILE_SUMMARY_CACHE = {}
+_FILE_SUMMARY_LOCK = threading.Lock()
 _STATUS_CACHE = {}
 _STATUS_CACHE_LOCK = threading.Lock()
+_STATUS_JOBS = set()
 
 
-def _data_signature(data_dir: Path):
-    folder = data_dir / "xauusd"
-    paths = list(folder.glob("xauusd_1m_????-??.csv")) + list((folder / "ticks").glob("xauusd_ticks_????-??.csv"))
-    return tuple((str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(paths) if p.exists())
+def _file_signature(path: Path):
+    try:
+        stat = path.stat()
+        return (str(path), stat.st_size, stat.st_mtime_ns)
+    except FileNotFoundError:
+        return None
+
+
+def _summarize_candle_file(path: Path):
+    signature = _file_signature(path)
+    if signature is None:
+        return None
+    with _FILE_SUMMARY_LOCK:
+        cached = _FILE_SUMMARY_CACHE.get(signature)
+    if cached is not None:
+        return cached
+    count = gaps = 0
+    first = last = previous = None
+    examples = []
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            try:
+                stamp = int(dt.datetime.strptime(
+                    row["timestamp"], "%Y-%m-%d %H:%M:%S"
+                ).replace(tzinfo=UTC).timestamp())
+            except (KeyError, ValueError, TypeError):
+                continue
+            count += 1
+            first = stamp if first is None else first
+            if previous is not None and _is_gap(previous, stamp):
+                gaps += 1
+                if len(examples) < 100:
+                    examples.append({"from": previous, "to": stamp,
+                                     "missing_minutes": max(1, stamp // 60 - previous // 60 - 1)})
+            previous = last = stamp
+    result = {"signature": signature, "rows": count, "first": first,
+              "last": last, "gaps": gaps, "gap_examples": examples}
+    with _FILE_SUMMARY_LOCK:
+        _FILE_SUMMARY_CACHE[signature] = result
+        # Discard obsolete versions of this same file.
+        for key in list(_FILE_SUMMARY_CACHE):
+            if key[0] == signature[0] and key != signature:
+                _FILE_SUMMARY_CACHE.pop(key, None)
+    return result
+
+
+def _summarize_tick_file(path: Path):
+    signature = _file_signature(path)
+    if signature is None:
+        return None
+    with _FILE_SUMMARY_LOCK:
+        cached = _FILE_SUMMARY_CACHE.get(signature)
+    if cached is not None:
+        return cached
+    count = 0
+    first = last = None
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            stamp = row.get("timestamp")
+            if stamp:
+                count += 1
+                first = first or stamp
+                last = stamp
+    result = {"signature": signature, "rows": count, "first": first, "last": last}
+    with _FILE_SUMMARY_LOCK:
+        _FILE_SUMMARY_CACHE[signature] = result
+        for key in list(_FILE_SUMMARY_CACHE):
+            if key[0] == signature[0] and key != signature:
+                _FILE_SUMMARY_CACHE.pop(key, None)
+    return result
 
 
 def _candle_status(data_dir: Path):
     folder = data_dir / "xauusd"
     files = sorted(folder.glob("xauusd_1m_????-??.csv")) if folder.exists() else []
-    count = gaps = 0
-    first = last = previous = None
+    summaries = [item for path in files if (item := _summarize_candle_file(path)) is not None]
+    count = sum(item["rows"] for item in summaries)
+    gaps = sum(item["gaps"] for item in summaries)
     examples = []
-    for path in files:
-        with path.open("r", encoding="utf-8", newline="") as f:
-            for row in csv.DictReader(f):
-                try:
-                    stamp = int(dt.datetime.strptime(row["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp())
-                except (KeyError, ValueError):
-                    continue
-                count += 1
-                first = stamp if first is None else first
-                if previous is not None:
-                    delta = stamp - previous
-                    ta = dt.datetime.fromtimestamp(previous, UTC)
-                    tb = dt.datetime.fromtimestamp(stamp, UTC)
-                    if 60 < delta < 6 * 3600 and ta.date() == tb.date() and ta.weekday() < 5:
-                        gaps += 1
-                        if len(examples) < 100:
-                            examples.append({"from": previous, "to": stamp, "missing_minutes": max(1, delta // 60 - 1)})
-                previous = stamp
-                last = stamp
-    return {"rows": count, "first": first, "last": last, "files": len(files), "gaps": gaps, "gap_examples": examples}
+    previous_last = None
+    first = next((item["first"] for item in summaries if item["first"] is not None), None)
+    last = next((item["last"] for item in reversed(summaries) if item["last"] is not None), None)
+    for item in summaries:
+        if previous_last is not None and item["first"] is not None and _is_gap(previous_last, item["first"]):
+            gaps += 1
+            if len(examples) < 100:
+                examples.append({"from": previous_last, "to": item["first"],
+                                 "missing_minutes": max(1, item["first"] // 60 - previous_last // 60 - 1)})
+        for example in item["gap_examples"]:
+            if len(examples) < 100:
+                examples.append(example)
+        if item["last"] is not None:
+            previous_last = item["last"]
+    return {"rows": count, "first": first, "last": last,
+            "files": len(files), "gaps": gaps, "gap_examples": examples}
+
+
+def tick_summary(data_dir: Path):
+    folder = data_dir / "xauusd" / "ticks"
+    files = sorted(folder.glob("xauusd_ticks_????-??.csv")) if folder.exists() else []
+    summaries = [item for path in files if (item := _summarize_tick_file(path)) is not None]
+    return {"rows": sum(item["rows"] for item in summaries),
+            "first": next((item["first"] for item in summaries if item["first"]), None),
+            "last": next((item["last"] for item in reversed(summaries) if item["last"]), None),
+            "files": len(files)}
+
+
+def _empty_status():
+    return {"m1": {"rows": 0, "first": None, "last": None, "files": 0,
+                   "gaps": 0, "gap_examples": []},
+            "ticks": {"rows": 0, "first": None, "last": None, "files": 0},
+            "live_provider": "not_configured"}
+
+
+def _build_status(data_dir: Path, cache_key: str):
+    try:
+        result = {"m1": _candle_status(data_dir), "ticks": tick_summary(data_dir),
+                  "live_provider": "not_configured"}
+        with _STATUS_CACHE_LOCK:
+            _STATUS_CACHE[cache_key] = (_data_signature(data_dir), result)
+    except Exception as exc:
+        print(f"[STATUS] background scan failed: {exc}", flush=True)
+    finally:
+        with _STATUS_CACHE_LOCK:
+            _STATUS_JOBS.discard(cache_key)
+
+
+def _data_signature(data_dir: Path):
+    folder = data_dir / "xauusd"
+    paths = list(folder.glob("xauusd_1m_????-??.csv")) if folder.exists() else []
+    tick_folder = folder / "ticks"
+    if tick_folder.exists():
+        paths.extend(tick_folder.glob("xauusd_ticks_????-??.csv"))
+    signatures = []
+    for path in sorted(paths):
+        signature = _file_signature(path)
+        if signature is not None:
+            signatures.append(signature)
+    return tuple(signatures)
 
 
 def get_status(data_dir: Path):
+    """Return cached status immediately; build changed archives once in background."""
+    cache_key = str(data_dir.resolve())
     signature = _data_signature(data_dir)
     with _STATUS_CACHE_LOCK:
-        cached = _STATUS_CACHE.get(str(data_dir.resolve()))
+        cached = _STATUS_CACHE.get(cache_key)
         if cached and cached[0] == signature:
             result = dict(cached[1])
-            result["server_time"] = int(time.time())
-            result["update_progress"] = progress_snapshot()
+            result.update(server_time=int(time.time()), status_pending=False,
+                          update_progress=progress_snapshot())
             return result
-    m1 = _candle_status(data_dir)
-    ticks = tick_summary(data_dir)
-    result = {"m1": m1, "ticks": ticks, "server_time": int(time.time()),
-              "live_provider": "not_configured", "update_progress": progress_snapshot()}
-    with _STATUS_CACHE_LOCK:
-        _STATUS_CACHE[str(data_dir.resolve())] = (signature, result)
-    return result
+        if cache_key not in _STATUS_JOBS:
+            _STATUS_JOBS.add(cache_key)
+            threading.Thread(target=_build_status, args=(data_dir, cache_key),
+                             name="status-indexer", daemon=True).start()
+        # Keep the last good snapshot visible while changed files are indexed.
+        previous = dict(cached[1]) if cached else _empty_status()
+    previous.update(server_time=int(time.time()), status_pending=True,
+                    update_progress=progress_snapshot())
+    return previous
 
 def repair_gaps(data_dir: Path, max_gaps=100):
     import sys
