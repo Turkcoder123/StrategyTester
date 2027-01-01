@@ -60,14 +60,13 @@ def load_candles(data_dir: Path, limit=None):
             iterator = iter(source)
         else:
             iterator = _reverse_lines(path)
-            next(iterator, None)  # CSV header
         for raw in iterator:
             try:
                 if remaining is None:
                     r = raw
                 else:
                     fields = next(csv.reader([raw]))
-                    if len(fields) < 6:
+                    if len(fields) < 6 or fields[0] == "timestamp":
                         continue
                     r = dict(zip(("timestamp", "open", "high", "low", "close", "volume"), fields[:6]))
                 t = dt.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
@@ -102,11 +101,10 @@ def load_ticks(data_dir: Path, limit=2000):
         if remaining == 0:
             break
         lines = _reverse_lines(path)
-        next(lines, None)  # CSV header
         for line in lines:
             try:
                 fields = next(csv.reader([line]))
-                if len(fields) < 5:
+                if len(fields) < 5 or fields[0] == "timestamp":
                     continue
                 stamp = dt.datetime.fromisoformat(fields[0].replace("Z", "+00:00"))
                 rows.append({"time": int(stamp.timestamp()), "bid": float(fields[1]), "ask": float(fields[2]), "bid_volume": float(fields[3]), "ask_volume": float(fields[4])})
