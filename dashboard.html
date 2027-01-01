@@ -16,7 +16,7 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 .symbol{font-weight:750;letter-spacing:.3px;color:#f0f4f8;padding:0 7px}.divider{height:19px;width:1px;background:#2a3748;margin:0 3px}
 #state{font-size:10px;color:var(--muted);padding:0 7px}#state.online{color:var(--green)}#state.error{color:var(--red)}
 #crosshair{font-size:10px;color:#aab7c7}#range{font-size:10px;color:#8090a4}
-@media(max-width:520px){.top-left{top:8px;left:8px}.top-right{top:8px;right:8px}.overlay{padding:4px;gap:2px}.symbol{padding:0 4px}button{padding:6px 7px}.bottom-left{left:8px;bottom:8px}.bottom-right{right:8px;bottom:8px}}
+@media(max-width:600px){.top-left{top:8px;left:8px;right:8px;max-width:calc(100% - 16px);overflow-x:auto;white-space:nowrap;scrollbar-width:none}.top-left::-webkit-scrollbar{display:none}.top-right{top:52px;right:8px}.overlay{padding:4px;gap:2px}.symbol{padding:0 4px}button{padding:6px 7px;flex:0 0 auto}.bottom-left{display:none}.bottom-right{right:8px;bottom:8px}}
 </style>
 </head>
 <body>
@@ -35,25 +35,27 @@ button:hover{background:#1a2737;color:#fff}button.active{background:#26384d;bord
 <script>
 (()=>{
 const $=id=>document.getElementById(id),wrap=$('chartWrap'),canvas=$('chart'),ctx=canvas.getContext('2d');
-let candles=[],tf=1,zoom=85,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null;
+let candles=[],tf=1,zoom=85,priceScale=1,offset=0,follow=true,drag=null,refreshing=false,refreshTimer=null,crosshair=null;const pointers=new Map();let pinchStart=null;
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function resize(){const dpr=devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function draw(){
  const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
- const left=18,right=88,top=58,bottom=48,volH=Math.min(132,Math.max(82,h*.24)),chartBottom=h-bottom-volH,chartH=chartBottom-top;
- const step=Math.max(3,Math.min(24,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
+ const left=w<520?10:18,right=w<520?76:88,top=w<600?94:58,bottom=42,volH=Math.min(150,Math.max(96,h*.29)),chartBottom=h-bottom-volH,chartH=chartBottom-top;
+ const step=Math.max(1.5,Math.min(72,zoom/8)),visible=Math.max(1,Math.floor((w-left-right)/step)),end=Math.max(0,candles.length-offset),start=Math.max(0,end-visible),data=candles.slice(start,end);
  ctx.font='10px system-ui';ctx.lineWidth=1;
  if(!data.length){ctx.fillStyle='#718096';ctx.font='13px system-ui';ctx.fillText('Waiting for XAUUSD candle data…',left+12,h/2);$('range').textContent='No candles';return}
  // Recompute the visible price range on every pan/zoom so the chart stays vertically autoscaled.
  let min=Math.min(...data.map(x=>x.low)),max=Math.max(...data.map(x=>x.high)),pad=(max-min)*.07||.5;min-=pad;max+=pad;
+ const mid=(min+max)/2,half=(max-min)/(2*priceScale);min=mid-half;max=mid+half;
  const y=p=>top+(max-p)/(max-min)*chartH;
  // Sixteen evenly spaced levels create a denser price scale and horizontal grid.
  ctx.strokeStyle='#1b2634';ctx.fillStyle='#a6b3c2';
  const priceSteps=16;
  for(let i=0;i<=priceSteps;i++){const value=max-i*(max-min)/priceSteps,yy=top+i*chartH/priceSteps;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(value.toFixed(2),w-right+7,yy+3)}
- const maxVol=Math.max(1,...data.map(z=>z.volume));
- data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);ctx.globalAlpha=.58;const vh=Math.max(1,d.volume/maxVol*(volH-5));ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw,vh);ctx.globalAlpha=1});
+ const volumes=data.map(z=>Math.max(0,Number(z.volume)||0)).sort((a,b)=>a-b),volCap=Math.max(1,volumes[Math.min(volumes.length-1,Math.floor(volumes.length*.95))]||0);
+ ctx.fillStyle='#080e16';ctx.fillRect(left,chartBottom,w-left-right,volH);ctx.strokeStyle='#263447';ctx.beginPath();ctx.moveTo(left,chartBottom);ctx.lineTo(w-right,chartBottom);ctx.stroke();
+ data.forEach((d,i)=>{const x=left+i*step+step/2,up=d.close>=d.open,col=up?'#20c997':'#f06b78';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.high));ctx.lineTo(x,y(d.low));ctx.stroke();const bw=Math.max(2,step*.62),yy=y(Math.max(d.open,d.close)),bh=Math.max(1,Math.abs(y(d.open)-y(d.close)));ctx.fillRect(x-bw/2,yy,bw,bh);const raw=Math.max(0,Number(d.volume)||0),normalized=Math.sqrt(Math.min(raw,volCap)/volCap),vh=raw>0?Math.max(3,normalized*(volH-10)):1;ctx.globalAlpha=.82;ctx.fillStyle=col;ctx.fillRect(x-bw/2,chartBottom+volH-vh,bw, vh);ctx.globalAlpha=1});
  // Last price marker and line.
  const last=data.at(-1),ly=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle='#e7bd70';ctx.beginPath();ctx.moveTo(left,ly);ctx.lineTo(w-right,ly);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#e7bd70';ctx.fillRect(w-right,ly-9,83,18);ctx.fillStyle='#10151d';ctx.font='10px system-ui';ctx.fillText(last.close.toFixed(2),w-right+5,ly+3);
  // UTC time axis along the bottom, matching the price scale on the right.
@@ -78,19 +80,19 @@ $('refresh').addEventListener('click',refresh);
 canvas.addEventListener('pointerdown',e=>{
  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId);
  if(pointers.size===2){const pts=[...pointers.values()];pinchStart={distance:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),zoom};drag=null;return}
- if(pointers.size===1)drag={x:e.clientX,y:e.clientY,offset};
+ if(pointers.size===1){const rect=canvas.getBoundingClientRect(),onPriceAxis=e.clientX-rect.left>=rect.width-(rect.width<520?80:92);drag=onPriceAxis?{mode:'scale',y:e.clientY,scale:priceScale}:{mode:'pan',x:e.clientX,y:e.clientY,offset};}
 });
 canvas.addEventListener('pointermove',e=>{
  const rect=canvas.getBoundingClientRect();crosshair={x:e.clientX-rect.left,y:e.clientY-rect.top};
  if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(pointers.size>=2){const pts=[...pointers.values()],distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(pinchStart){zoom=Math.max(24,Math.min(260,pinchStart.zoom*distance/Math.max(1,pinchStart.distance)));}drag=null;draw();return}
- if(drag&&pointers.size===1){offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((e.clientX-drag.x)/Math.max(3,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}draw();
+ if(pointers.size>=2){const pts=[...pointers.values()],distance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(pinchStart){zoom=Math.max(12,Math.min(1600,pinchStart.zoom*distance/Math.max(1,pinchStart.distance)));}drag=null;draw();return}
+ if(drag&&pointers.size===1){if(drag.mode==='scale'){const dy=e.clientY-drag.y;priceScale=Math.max(.08,Math.min(40,drag.scale*Math.exp(-dy*.012)));}else{offset=Math.max(0,Math.min(candles.length,drag.offset+Math.round((e.clientX-drag.x)/Math.max(1.5,zoom/8))));follow=false;$('follow').classList.remove('active');$('follow').textContent='PAUSED'}}draw();
 });
 function releasePointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinchStart=null;if(!pointers.size)drag=null}
 canvas.addEventListener('pointerup',releasePointer);canvas.addEventListener('pointercancel',releasePointer);
 canvas.addEventListener('pointerleave',()=>{if(!drag){crosshair=null;draw()}});
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(24,Math.min(220,zoom+(e.deltaY<0?6:-6)));draw()},{passive:false});
-canvas.addEventListener('dblclick',()=>{offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(12,Math.min(1600,zoom*(e.deltaY<0?1.16:.86)));draw()},{passive:false});
+canvas.addEventListener('dblclick',()=>{offset=0;zoom=85;priceScale=1;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()});
 let lastTap=0;canvas.addEventListener('touchend',()=>{const now=Date.now();if(now-lastTap<300){offset=0;zoom=85;follow=true;$('follow').classList.add('active');$('follow').textContent='LIVE';draw()}lastTap=now},{passive:true});
 window.addEventListener('resize',resize);
 resize();refresh();refreshTimer=setInterval(()=>{if(follow)refresh()},5000);
