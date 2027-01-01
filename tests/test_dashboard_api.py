@@ -45,6 +45,7 @@ class DashboardApiTests(unittest.TestCase):
             result = server.load_ticks(Path(temp), 10)
             self.assertEqual(len(result), 1)
             self.assertAlmostEqual(result[0]["ask"] - result[0]["bid"], 0.2, places=6)
+            self.assertEqual(server.load_ticks(Path(temp), 1), result[-1:])
 
 
 if __name__ == "__main__":
