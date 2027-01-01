@@ -21,9 +21,9 @@
 <div class="metric"><div class="label">LAST PRICE · BID</div><strong id="lastPrice">2,650.42</strong></div><div class="metric"><div class="label">SPREAD</div><strong id="spread">0.28</strong></div><div class="metric"><div class="label">SESSION CHANGE</div><strong class="positive" id="change">+0.42%</strong></div><div class="metric"><div class="label">VISIBLE TICKS</div><strong id="tickCount">1,284</strong></div>
 </section>
 <section class="layers">
-<div class="layer"><div><h3>01 · Historical archive</h3><p>Dukascopy M1 candles + hourly BI5 tick files</p></div><span class="status ready">DOWNLOADER READY</span></div>
-<div class="layer"><div><h3>02 · Live feed</h3><p>Streaming bid/ask collector · provider adapter pending</p></div><span class="status off">NOT CONNECTED</span></div>
-<div class="layer"><div><h3>03 · Recovery & backfill</h3><p>Gap detection, reconnect and missing-range repair</p></div><span class="status">NOT IMPLEMENTED</span></div>
+<div class="layer"><div><h3>01 · Historical archive</h3><p>Dukascopy M1 candles + hourly BI5 tick files</p></div><span class="status ready" id="histLayerStatus">CHECKING</span></div>
+<div class="layer"><div><h3>02 · Live feed</h3><p>Streaming bid/ask collector · provider adapter pending</p></div><span class="status off" id="liveLayerStatus">NOT CONNECTED</span></div>
+<div class="layer"><div><h3>03 · Recovery & backfill</h3><p>Gap detection, reconnect and missing-range repair</p></div><span class="status" id="recoveryLayerStatus">CHECKING</span></div>
 </section>
 <section class="panel">
 <div class="chart-head"><div><div class="instrument"><h2>XAU / USD</h2><span class="tag">SPOT GOLD</span></div><div class="sub" id="chartSubtitle">Loading local XAUUSD CSV data…</div></div><div class="controls"><button class="btn active tf" data-tf="1">1m</button><button class="btn tf" data-tf="5">5m</button><button class="btn tf" data-tf="15">15m</button><button class="btn" id="reset">Reset view</button><button class="btn" id="repair">Repair gaps</button><button class="btn primary" id="play">Ⅱ Auto refresh</button></div></div>
@@ -44,7 +44,7 @@ async function api(path,opts){const r=await fetch(path,opts);if(!r.ok)throw new 
 function resize(){const dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
 function updateMetrics(){
  const last=candles.at(-1),first=candles[0],tick=ticks.at(-1);
- $('lastPrice').textContent=last?last.close.toFixed(2):'—';
+ $('lastPrice').textContent=tick?tick.bid.toFixed(2):(last?last.close.toFixed(2):'—');
  $('spread').textContent=tick?(tick.ask-tick.bid).toFixed(3):'—';
  let dayRows=candles.filter(x=>last&&new Date(x.time*1000).toISOString().slice(0,10)===new Date(last.time*1000).toISOString().slice(0,10));
  let base=dayRows[0]?.open||first?.open,change=last&&base?((last.close-base)/base*100):null;
@@ -52,9 +52,9 @@ function updateMetrics(){
  $('tickCount').textContent=status?.ticks?.rows?.toLocaleString?.()??ticks.length.toLocaleString();
  const badge=$('connectionBadge');badge.innerHTML='<span class="dot"></span>'+(candles.length?'LOCAL DATA CONNECTED':'WAITING FOR DATA');badge.className='pill '+(candles.length?'':'demo');
  $('chartSubtitle').textContent=candles.length?'Dukascopy M1 CSV · '+tf+' minute aggregation · '+candles.length.toLocaleString()+' loaded candles':'No M1 CSV data found. Run the downloader, then refresh.';
- $('histStatus').textContent=status?status.m1.rows.toLocaleString()+' M1 · '+status.ticks.rows.toLocaleString()+' ticks':'Unavailable';
- $('liveStatus').textContent=status?.live_provider==='not_configured'?'Ingest endpoint ready · provider not configured':'Unknown';
- $('recoveryStatus').textContent=status?status.m1.gaps+' candidate gaps detected':'Unavailable';
+ $('histStatus').textContent=status?status.m1.rows.toLocaleString()+' M1 · '+status.ticks.rows.toLocaleString()+' ticks':'Unavailable';$('histLayerStatus').textContent=status&&status.m1.rows?'DATA FOUND':'NO DATA';$('histLayerStatus').className='status '+(status&&status.m1.rows?'ready':'off');
+ $('liveStatus').textContent=status?.live_provider==='not_configured'?'Ingest endpoint ready · provider not configured':'Unknown';$('liveLayerStatus').textContent='PROVIDER NEEDED';
+ $('recoveryStatus').textContent=status?status.m1.gaps+' candidate gaps detected':'Unavailable';$('recoveryLayerStatus').textContent=status?'GAP SCAN READY':'UNAVAILABLE';$('recoveryLayerStatus').className='status '+(status?'ready':'off');
 }
 function draw(){
  const w=wrap.clientWidth,h=wrap.clientHeight;if(!w||!h)return;ctx.clearRect(0,0,w,h);
