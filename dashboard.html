@@ -39,7 +39,8 @@
 <script>
 (()=> {
 const $=id=>document.getElementById(id),canvas=$('chart'),ctx=canvas.getContext('2d'),wrap=$('chartWrap');
-let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null,refreshing=false;\nfunction log(message,level='info'){const list=$('logList');if(!list)return;const row=document.createElement('div');row.className='logline';const stamp=document.createElement('span');stamp.className='logtime';stamp.textContent=new Date().toISOString().slice(11,19);const msg=document.createElement('span');msg.className='log'+(level==='success'?'ok':level==='warning'?'warn':level==='error'?'error':'info');msg.textContent=message;row.append(stamp,msg);list.append(row);while(list.children.length>120)list.removeChild(list.firstChild);list.scrollTop=list.scrollHeight;}
+let candles=[],ticks=[],tf=1,zoom=85,offset=0,playing=true,speed=3,drag=null,status=null,lastFetch=0,refreshTimer=null,refreshing=false;
+function log(message,level='info'){const list=$('logList');if(!list)return;const row=document.createElement('div');row.className='logline';const stamp=document.createElement('span');stamp.className='logtime';stamp.textContent=new Date().toISOString().slice(11,19);const msg=document.createElement('span');msg.className='log'+(level==='success'?'ok':level==='warning'?'warn':level==='error'?'error':'info');msg.textContent=message;row.append(stamp,msg);list.append(row);while(list.children.length>120)list.removeChild(list.firstChild);list.scrollTop=list.scrollHeight;}
 const fmtTime=s=>new Date(s*1000).toISOString().slice(11,16);
 async function api(path,opts){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{...opts,signal:controller.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,180));return await r.json()}catch(e){if(e.name==='AbortError')throw new Error('Request timeout after 12 seconds: '+path);throw e}finally{clearTimeout(timer)}}
 function resize(){const dpr=window.devicePixelRatio||1,w=wrap.clientWidth,h=wrap.clientHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
@@ -101,6 +102,7 @@ $('reset').addEventListener('click',()=>{offset=0;$('autoscroll').checked=true;z
 $('repair').addEventListener('click',async()=>{const b=$('repair');b.disabled=true;b.textContent='Repairing…';try{const r=await api('/api/repair',{method:'POST'});b.textContent='Added '+r.candles_added+' candles';await refresh()}catch(e){b.textContent='Repair failed';alert('Gap repair failed: '+e.message)}finally{setTimeout(()=>{b.textContent='Repair gaps';b.disabled=false},3500)}});
 document.querySelectorAll('.tf').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('.tf').forEach(x=>x.classList.remove('active'));b.classList.add('active');tf=+b.dataset.tf;offset=0;await refresh()}));
 function clock(){$('clock').textContent=new Date().toISOString().slice(11,19)}
-$('clearLogs').addEventListener('click',()=>{$('logList').innerHTML='';log('Log cleared by user')});\nclock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();window.addEventListener('resize',resize);
+$('clearLogs').addEventListener('click',()=>{$('logList').innerHTML='';log('Log cleared by user')});
+clock();setInterval(clock,1000);resize();log('Dashboard initialized. Checking local Python API…');refresh();schedule();window.addEventListener('resize',resize);
 })();
 </script></body></html>
