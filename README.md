@@ -163,3 +163,11 @@ python collect_data.py --status
 ```
 
 The collector uses only Python's standard library and public Dukascopy endpoints; no paid service, API key, or third-party package is required. It does not scrape widgets or claim to provide historical sentiment, news, Level 2 depth, full time-and-sales, or centralized executed volume. Those datasets are not part of the available historical Dukascopy feed. Higher timeframes and derived scalping metrics (spread, mid-price, tick rate, relative activity and range/tick bars) should be calculated locally from the downloaded base data rather than stored as duplicate source data.
+
+For separate history depths, use `--since` for M1 and `--tick-since` for tick data. This is useful because raw tick archives are much larger than M1 candles:
+
+```bash
+python collect_data.py --since 2025-01-01 --tick-since 2026-12-01
+```
+
+The command above requests M1 BID/ASK history from 2025 while limiting the initial raw tick download to December 2026 onward. Choose the tick start according to available disk space and the backtest period you actually need.
