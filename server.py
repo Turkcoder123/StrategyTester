@@ -25,17 +25,60 @@ def read_rows(path: Path):
     with path.open("r", encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
 
-def load_candles(data_dir: Path):
-    rows=[]
-    folder=data_dir/"xauusd"
-    if folder.exists():
-        for path in sorted(folder.glob("xauusd_1m_????-??.csv")):
-            for r in read_rows(path):
-                try:
-                    t=dt.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
-                    rows.append({"time":int(t.timestamp()),"open":float(r["open"]),"high":float(r["high"]),"low":float(r["low"]),"close":float(r["close"]),"volume":float(r["volume"])})
-                except (KeyError,ValueError): continue
-    rows.sort(key=lambda x:x["time"])
+def _reverse_lines(path: Path, block_size=65536):
+    """Yield text lines from a CSV file newest-first without loading the file."""
+    with path.open("rb") as f:
+        f.seek(0, 2)
+        position = f.tell()
+        remainder = b""
+        while position:
+            size = min(block_size, position)
+            position -= size
+            f.seek(position)
+            parts = (f.read(size) + remainder).split(b"\\n")
+            remainder = parts.pop(0)
+            for line in reversed(parts):
+                if line:
+                    yield line.decode("utf-8").rstrip("\\r")
+        if remainder:
+            yield remainder.decode("utf-8").rstrip("\\r")
+
+
+def load_candles(data_dir: Path, limit=None):
+    """Load candles chronologically; when limited, read only the newest CSV rows."""
+    folder = data_dir / "xauusd"
+    if not folder.exists():
+        return []
+    files = sorted(folder.glob("xauusd_1m_????-??.csv"), reverse=bool(limit))
+    rows = []
+    remaining = max(0, int(limit)) if limit is not None else None
+    for path in files:
+        if remaining == 0:
+            break
+        if remaining is None:
+            source = read_rows(path)
+            iterator = iter(source)
+        else:
+            iterator = _reverse_lines(path)
+            next(iterator, None)  # CSV header
+        for raw in iterator:
+            try:
+                if remaining is None:
+                    r = raw
+                else:
+                    fields = next(csv.reader([raw]))
+                    if len(fields) < 6:
+                        continue
+                    r = dict(zip(("timestamp", "open", "high", "low", "close", "volume"), fields[:6]))
+                t = dt.datetime.strptime(r["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+                rows.append({"time": int(t.timestamp()), "open": float(r["open"]), "high": float(r["high"]), "low": float(r["low"]), "close": float(r["close"]), "volume": float(r["volume"])})
+                if remaining is not None:
+                    remaining -= 1
+                    if remaining == 0:
+                        break
+            except (KeyError, ValueError, StopIteration):
+                continue
+    rows.sort(key=lambda x: x["time"])
     return rows
 
 def aggregate(rows, minutes):
@@ -143,8 +186,16 @@ def make_handler(data_dir: Path):
             if parsed.path=="/api/candles":
                 try: tf=max(1,min(240,int(q.get("timeframe",["1"])[0])));limit=max(1,min(5000,int(q.get("limit",["1200"])[0])))
                 except ValueError: return self.send_json({"error":"invalid timeframe/limit"},400)
-                rows=aggregate(load_candles(data_dir),tf)
-                return self.send_json({"timeframe":tf,"candles":rows[-limit:]})
+                # A higher timeframe needs up to limit * tf source minutes.
+                # Read only that tail instead of parsing the entire historical archive.
+                source_limit = limit * tf + tf
+                started = time.perf_counter()
+                source = load_candles(data_dir, limit=source_limit)
+                rows = aggregate(source, tf)
+                result = rows[-limit:]
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                print(f"[PERF] candles tf={tf} requested={limit} source={len(source)} returned={len(result)} elapsed_ms={elapsed_ms:.1f}", flush=True)
+                return self.send_json({"timeframe":tf,"candles":result})
             if parsed.path=="/api/ticks":
                 try: limit=max(1,min(10000,int(q.get("limit",["2000"])[0])))
                 except ValueError: return self.send_json({"error":"invalid limit"},400)
