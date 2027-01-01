@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(dt.timezone.utc),
                         help="UTC end (exclusive); defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--tick-since", type=parse_date,
+                        help="optional separate UTC start for tick archives; defaults to --since")
     parser.add_argument("--no-ticks", action="store_true",
                         help="download BID/ASK M1 only; tick history can be very large")
     parser.add_argument("--timeout", type=float, default=30.0)
@@ -51,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         report = collect_xauusd(
             args.data_dir, args.since, args.until,
             include_ticks=not args.no_ticks,
+            tick_start=args.tick_since,
             timeout=args.timeout, tick_pause=args.tick_pause,
         )
         print("\n" + json.dumps(report, indent=2))
