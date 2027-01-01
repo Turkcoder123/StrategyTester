@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.timeout <= 0 or args.pause < 0 or not 1 <= args.workers <= 16:
         parser.error("--timeout must be positive and --pause cannot be negative")
     try:
-        hours, ticks = download_range(args.data_dir, args.since, args.until, args.timeout, args.pause)
+        hours, ticks = download_range(args.data_dir, args.since, args.until, args.timeout, args.pause, args.workers)
         print(flush=True)
         print(f"Finished: {hours:,} hourly archives checked; {ticks:,} new ticks stored.")
         return 0
