@@ -57,18 +57,20 @@ def get_status(data_dir: Path):
         delta=b["time"]-a["time"]
         # Ignore overnight/weekend/session gaps; report only short intraday holes.
         ta=dt.datetime.fromtimestamp(a["time"],UTC);tb=dt.datetime.fromtimestamp(b["time"],UTC)
-        if 120 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
+        if 60 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
             gaps+=1
             if len(gap_examples)<100: gap_examples.append({"from":a["time"],"to":b["time"],"missing_minutes":max(1,delta//60-1)})
     return {"m1":{"rows":len(candles),"first":candles[0]["time"] if candles else None,"last":candles[-1]["time"] if candles else None,"files":len(list((data_dir/"xauusd").glob("xauusd_1m_????-??.csv"))) if (data_dir/"xauusd").exists() else 0,"gaps":gaps,"gap_examples":gap_examples},"ticks":{"rows":len(ticks),"first":ticks[0]["time"] if ticks else None,"last":ticks[-1]["time"] if ticks else None,"files":len(list((data_dir/"xauusd"/"ticks").glob("xauusd_ticks_????-??.csv"))) if (data_dir/"xauusd"/"ticks").exists() else 0},"server_time":int(time.time()),"live_provider":"not_configured"}
 
 def repair_gaps(data_dir: Path, max_gaps=100):
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
     from strategytester.data import dukascopy
     rows=load_candles(data_dir); gaps=[]
     for a,b in zip(rows,rows[1:]):
         delta=b["time"]-a["time"]
         ta=dt.datetime.fromtimestamp(a["time"],UTC);tb=dt.datetime.fromtimestamp(b["time"],UTC)
-        if 120 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
+        if 60 < delta < 6*3600 and ta.date()==tb.date() and ta.weekday()<5:
             gaps.append((a["time"]+60,b["time"]))
             if len(gaps)>=max_gaps: break
     fetched=[]
@@ -95,6 +97,8 @@ def repair_gaps(data_dir: Path, max_gaps=100):
     return {"gaps_checked":len(gaps),"candles_added":len(fetched)}
 
 def append_tick(data_dir: Path, item):
+    import sys
+    sys.path.insert(0, str(ROOT / "src"))
     from strategytester.data.dukascopy_ticks import store_rows
     stamp=int(item["time"]*1000)
     row=[stamp,float(item["bid"]),float(item["ask"]),float(item.get("bid_volume",0)),float(item.get("ask_volume",0))]
