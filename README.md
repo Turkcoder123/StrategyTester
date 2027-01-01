@@ -95,3 +95,43 @@ tests/test_dukascopy.py
 ## Next modules
 
 The project is intentionally separated so the data layer can later be reused by candle aggregation, indicators, strategy execution, backtesting, and performance analytics. Those modules are not implemented yet.
+
+## Interactive dashboard and local API
+
+Start the local dashboard (standard library only):
+
+```bash
+python server.py
+```
+
+Open http://127.0.0.1:8765/ in your browser. The dashboard reads the real local CSV files; it does not fabricate candles when the data directory is empty.
+
+Download an initial M1 history first (choose the desired start date; a 2010 start can be a large download):
+
+```bash
+python update_data.py --since 2025-01-01
+python server.py
+```
+
+Optional background M1 polling (requires existing M1 history; it does not initiate a full-history download on an empty directory):
+
+```bash
+python server.py --poll-minutes 1
+```
+
+The dashboard/API endpoints are:
+- `GET /api/status` — M1/tick counts, newest timestamps and candidate intraday gaps.
+- `GET /api/candles?timeframe=1&limit=1200` — real M1 candles aggregated to 1, 5, 15 minute etc.
+- `GET /api/ticks?limit=2000` — recent stored bid/ask ticks.
+- `POST /api/repair` — attempts to fill detected short intraday M1 gaps from Dukascopy and merges the results into monthly files.
+- `POST /api/ticks` — accepts provider-pushed tick JSON and appends it to the monthly tick CSV.
+
+Example tick-ingest request (send timestamps as Unix seconds):
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/ticks \
+  -H "Content-Type: application/json" \
+  -d '{"time":1798797600,"bid":2650.10,"ask":2650.30,"bid_volume":1.2,"ask_volume":1.4}'
+```
+
+The tick ingest endpoint is a local adapter boundary, not a Dukascopy live connection. No live provider is configured by default; a separate authenticated/verified streaming provider adapter must POST ticks to this endpoint. The M1 background poller is polling, not a streaming feed, and actual update freshness depends on Dukascopy availability. Gap repair is best-effort and deliberately limits itself to short same-day weekday gaps; it does not infer missing weekend/session data. Run tests with `python -m unittest discover -s tests -v`.
