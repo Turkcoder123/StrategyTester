@@ -1,6 +1,6 @@
 """Dukascopy historical XAU/USD tick downloader (BI5 archives)."""
 from __future__ import annotations
-import argparse, csv, datetime as dt, json, lzma, struct, sys, time, urllib.error, urllib.request
+import argparse, csv, datetime as dt, json, lzma, random, struct, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict
 from pathlib import Path
@@ -47,22 +47,38 @@ def decode_archive(payload: bytes, hour: dt.datetime) -> list[list]:
     return rows
 
 def fetch_hour(hour: dt.datetime, timeout: float = 60.0, retries: int = 5) -> list[list]:
+    """Fetch one hourly archive with conservative retry handling.
+
+    A 404 means that this particular hour is unavailable. Rate limits and
+    server errors are retried, honoring Retry-After when supplied.
+    """
     url = archive_url(hour)
     last_error = None
     for attempt in range(max(1, retries)):
+        retry_after = None
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 StrategyTester/0.1"})
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "Mozilla/5.0 StrategyTester/0.2",
+                              "Accept": "application/octet-stream"})
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return decode_archive(response.read(), hour)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 return []
+            retry_after = exc.headers.get("Retry-After")
             last_error = f"HTTP {exc.code}"
+            # Do not hammer Dukascopy on throttling or temporary server errors.
+            if exc.code not in (408, 425, 429, 500, 502, 503, 504):
+                raise TickFeedError(f"Non-retryable {last_error} for {url}") from exc
         except (OSError, TickFeedError) as exc:
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt + 1 < retries:
-            delay = min(2 ** (attempt + 1), 30)
-            print(f"\\n[ TICKS ] Temporary download error; retry {attempt + 2}/{retries} in {delay}s: {last_error}", flush=True)
+            try:
+                delay = min(float(retry_after), 120.0) if retry_after else min(3 * (2 ** attempt), 60)
+            except (TypeError, ValueError):
+                delay = min(3 * (2 ** attempt), 60)
+            delay += random.uniform(0.2, 1.0)
+            print(f"\\n[ TICKS ] {last_error}; retry {attempt + 2}/{retries} in {delay:.1f}s", flush=True)
             time.sleep(delay)
     raise TickFeedError(f"Failed to fetch {url}: {last_error}")
 
@@ -122,7 +138,7 @@ def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
     lower, upper = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
     total_hours_expected = max(1, int((end - cursor).total_seconds() // 3600) + (1 if (end - cursor).total_seconds() % 3600 else 0))
     total_ticks = total_hours = 0
-    batch_size = workers * 4
+    batch_size = workers
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="dukascopy-tick") as pool:
         while cursor < end:
@@ -168,8 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(UTC), help="UTC end; defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--pause", type=float, default=0.0)
-    parser.add_argument("--workers", type=int, default=4, help="parallel hourly downloads (1-16; default: 4)")
+    parser.add_argument("--pause", type=float, default=0.5, help="delay between hourly batches (default: 0.5s)")
+    parser.add_argument("--workers", type=int, default=1, help="parallel hourly downloads (1-16; default: 1; increase cautiously)")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
     if args.status:
@@ -178,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.since is None:
         parser.error("--since is required; tick history can be very large")
     if args.timeout <= 0 or args.pause < 0 or not 1 <= args.workers <= 16:
-        parser.error("--timeout must be positive, --pause non-negative, and --workers between 1 and 32")
+        parser.error("--timeout must be positive, --pause non-negative, and --workers between 1 and 16")
     try:
         hours, ticks = download_range(args.data_dir, args.since, args.until, args.timeout, args.pause, args.workers)
         print(flush=True)
