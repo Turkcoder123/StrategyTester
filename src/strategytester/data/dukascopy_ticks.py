@@ -74,10 +74,10 @@ def fetch_hour(hour: dt.datetime, timeout: float = 60.0, retries: int = 5) -> li
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt + 1 < retries:
             try:
-                delay = min(float(retry_after), 120.0) if retry_after else min(3 * (2 ** attempt), 60)
+                delay = min(float(retry_after), 180.0) if retry_after else min(15 * (2 ** attempt), 180)
             except (TypeError, ValueError):
-                delay = min(3 * (2 ** attempt), 60)
-            delay += random.uniform(0.2, 1.0)
+                delay = min(15 * (2 ** attempt), 180)
+            delay += random.uniform(0.5, 2.0)
             print(f"\\n[ TICKS ] {last_error}; retry {attempt + 2}/{retries} in {delay:.1f}s", flush=True)
             time.sleep(delay)
     raise TickFeedError(f"Failed to fetch {url}: {last_error}")
@@ -122,8 +122,8 @@ def store_rows(data_dir: Path, rows: Iterable[list]) -> int:
     return added
 
 def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
-                   timeout: float = 60.0, pause: float = 0.1,
-                   workers: int = 4) -> tuple[int, int]:
+                   timeout: float = 60.0, pause: float = 3.0,
+                   workers: int = 1) -> tuple[int, int]:
     """Download hourly archives concurrently, committing each batch in time order.
 
     A batch is written only after all its hours succeed, so a later hour cannot
@@ -159,10 +159,10 @@ def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
             for hour in batch:
                 total_ticks += store_rows(data_dir, batch_rows[hour])
                 total_hours += 1
+                if pause:
+                    time.sleep(pause)
                 percent = min(100.0, total_hours / total_hours_expected * 100)
                 print(f"\\rDownloading tick archives: {percent:6.2f}% | {total_hours:,}/{total_hours_expected:,} hours | {total_ticks:,} new ticks | workers {workers} | current {hour:%Y-%m-%d %H:%M} UTC", end="", flush=True)
-            if pause:
-                time.sleep(pause)
 
     return total_hours, total_ticks
 
@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(UTC), help="UTC end; defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--pause", type=float, default=0.5, help="delay between hourly batches (default: 0.5s)")
+    parser.add_argument("--pause", type=float, default=3.0, help="delay after each hourly archive (default: 3s)")
     parser.add_argument("--workers", type=int, default=1, help="parallel hourly downloads (1-16; default: 1; increase cautiously)")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
