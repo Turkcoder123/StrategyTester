@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.since is None:
         parser.error("--since is required; historical tick data can be very large")
     if args.timeout <= 0 or args.tick_pause < 0 or not 1 <= args.workers <= 16:
-        parser.error("--timeout must be positive, --tick-pause non-negative, and --workers between 1 and 32")
+        parser.error("--timeout must be positive, --tick-pause non-negative, and --workers between 1 and 16")
     try:
         report = collect_xauusd(
             args.data_dir, args.since, args.until,
