@@ -76,18 +76,44 @@ python download_ticks.py --since 2026-12-31T00:00:00Z --until 2027-01-01T00:00:0
 python download_ticks.py --status
 ```
 
-Tick files are stored by UTC month under `data/xauusd/ticks/` with columns `timestamp,bid,ask,bid_volume,ask_volume`. An explicit `--since` is required because multi-year tick history is very large and can take substantial time. The downloader checks hourly archives, skips missing (HTTP 404) hours, and appends only timestamps newer than the last row in each monthly file.
+Tick files are stored by UTC month under `data/xauusd/ticks/` with columns `timestamp,bid,ask,bid_volume,ask_volume`. An explicit `--since` is required because multi-year tick history is very large. The legacy public hourly endpoint uses paths in the form:
+
+```
+https://datafeed.dukascopy.com/datafeed/XAUUSD/YYYY/MM0/DD/HHh_ticks.bi5
+```
+
+Here `MM0` is the zero-based month (January = `00`, December = `11`). A successful HTTP response is not sufficient: the payload must also decompress as BI5, contain complete 20-byte records, and decode to plausible XAUUSD prices. HTTP 503/429 indicates temporary service rejection or throttling; it does not by itself prove that the URL is malformed. A 404 means that the requested hourly object was not found, not that every date or endpoint is unavailable.
+
+### Diagnose the tick endpoint before a large download
+
+The repository includes a safe one-hour diagnostic. It does not touch existing CSV data:
+
+```bash
+python diagnose_dukascopy.py --self-test
+python diagnose_dukascopy.py
+```
+
+The default network test checks the 2026-12-30 12:00 UTC hourly archive. To test another date/hour:
+
+```bash
+python diagnose_dukascopy.py --date 2026-12-30 --hour 12
+```
+
+It reports the exact URL, HTTP status, response size, BI5 decompression, record count, timestamp range, and broad price plausibility. Run this first if the downloader repeatedly returns 503 or fails to decode data. Do not start a multi-month tick download until a representative hour passes validation.
+
+**Endpoint note:** Dukascopy's current developer wiki also documents a daily BI5 archive in an S3 bucket with Requester Pays access. That is a different layout and access method from the legacy public hourly URL above; it may require AWS credentials and the S3 requester-pays flag. Do not point the hourly decoder at a daily archive: daily timestamps are relative to midnight, while hourly timestamps are relative to the hour. The current diagnostic tests the legacy hourly endpoint only; it does not claim that the S3 route is anonymously accessible.
 
 Dukascopy bid/ask volume fields represent quote-side liquidity, not centralized executed trade volume. Tick data helps model spread and quote changes, but it is not a historical exchange order book or full market-by-order depth.
 
 ## Source and limitations
 
-The data source is Dukascopy's public chart service (`freeserv.dukascopy.com/2.0/index.php`). No API key is required. Availability, historical depth, and service behavior are controlled by Dukascopy and can change. This module does not guarantee uninterrupted coverage or exchange-grade consolidated pricing.
+The M1 module uses Dukascopy's public chart service (`freeserv.dukascopy.com/2.0/index.php`). Tick collection currently targets the legacy public hourly BI5 datafeed endpoint. Availability, historical depth, access policies, and service behavior are controlled by Dukascopy and can change. The project does not guarantee uninterrupted coverage or exchange-grade consolidated pricing.
 
 ## Project layout
 
 ```
 update_data.py
+diagnose_dukascopy.py
 src/strategytester/data/dukascopy.py
 tests/test_dukascopy.py
 ```
@@ -136,7 +162,6 @@ curl -X POST http://127.0.0.1:8765/api/ticks \
 
 The tick ingest endpoint is a local adapter boundary, not a Dukascopy live connection. No live provider is configured by default; a separate authenticated/verified streaming provider adapter must POST ticks to this endpoint. The M1 background poller is polling, not a streaming feed, and actual update freshness depends on Dukascopy availability. Gap repair is best-effort and deliberately limits itself to short same-day weekday gaps; it does not infer missing weekend/session data. Run tests with `python -m unittest discover -s tests -v`.
 
-
 ## Unified free XAUUSD data collection
 
 Use the collector to gather the main free historical Dukascopy datasets in one command:
@@ -162,16 +187,15 @@ Inspect the local inventory without making network requests:
 python collect_data.py --status
 ```
 
-The collector uses only Python's standard library and public Dukascopy endpoints; no paid service, API key, or third-party package is required. It does not scrape widgets or claim to provide historical sentiment, news, Level 2 depth, full time-and-sales, or centralized executed volume. Those datasets are not part of the available historical Dukascopy feed. Higher timeframes and derived scalping metrics (spread, mid-price, tick rate, relative activity and range/tick bars) should be calculated locally from the downloaded base data rather than stored as duplicate source data.
+The collector does not claim to provide historical sentiment, news, Level 2 depth, full time-and-sales, or centralized executed volume. Those datasets are not part of the available historical Dukascopy feed. Higher timeframes and derived scalping metrics (spread, mid-price, tick rate, relative activity and range/tick bars) should be calculated locally from the downloaded base data rather than stored as duplicate source data.
 
-For separate history depths, use `--since` for M1 and `--tick-since` for tick data. This is useful because raw tick archives are much larger than M1 candles:
+For separate history depths, use `--since` for M1 and `--tick-since` for tick data:
 
 ```bash
 python collect_data.py --since 2025-01-01 --tick-since 2026-12-01
 ```
 
 The command above requests M1 BID/ASK history from 2025 while limiting the initial raw tick download to December 2026 onward. Choose the tick start according to available disk space and the backtest period you actually need.
-
 
 ## Local data inventory report
 
@@ -189,29 +213,16 @@ Save a machine-readable JSON report:
 python data_report.py --json --output reports/xauusd_data_report.json
 ```
 
-Use a custom data directory with `--data-dir ./market-data`. Gap detection is intentionally conservative and candidate-only because weekend/session closures are normal. Quote-side volume is never described as executed trade volume.
+Use a custom data directory with `--data-dir ./market-data`. Gap detection is intentionally conservative because weekend/session closures are normal. Quote-side volume is never described as executed trade volume.
 
+Collection progress is printed live for each stage. Historical tick collection shows checked hourly archives, percentage and newly stored ticks.
 
-Collection progress is printed live for each stage: BID M1 and ASK M1 show percentage, current UTC position, candles fetched and page number; historical tick collection shows checked hourly archives, percentage and newly stored ticks. The final JSON report still prints after collection completes.
-
-
-### Parallel tick downloads
+## Parallel tick downloads
 
 Historical hourly tick archives are downloaded concurrently (default: 4 threads). CSV writes remain on the main thread to avoid file-write races. Control concurrency with `--workers` (1–16):
 
 ```bash
-python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 4
+python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 2
 ```
 
-Use `--workers 2` on a slow or unstable connection, or `--workers 6` if the connection and Dukascopy endpoint are responding reliably. Higher concurrency is not always faster and may increase timeouts or server throttling. Failed hourly requests are retried automatically; rerunning the collector resumes from the latest stored tick timestamp.
-
-
-### Parallel tick downloading
-
-The unified collector downloads historical hourly tick archives concurrently (default: 6 workers). Set the worker count explicitly with `--workers` (valid range: 1-32):
-
-```bash
-python collect_data.py --since 2025-01-01 --tick-since 2026-12-01 --workers 6
-```
-
-Each bounded batch is committed in chronological order only after all its hourly downloads succeed. This avoids advancing the resume timestamp beyond a failed earlier hour. If the connection is unstable, reduce workers to 2-3; if the connection is reliable, you can test 8-10. More workers do not guarantee faster downloads and may trigger provider throttling. BID/ASK M1 collection remains sequential; parallel workers apply to hourly tick archives.
+On a slow or unstable connection, start with one or two workers. Higher concurrency is not always faster and may increase timeouts or server throttling. Always validate the endpoint with `diagnose_dukascopy.py` before a large tick download.
