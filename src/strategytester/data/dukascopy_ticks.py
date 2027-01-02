@@ -122,7 +122,7 @@ def store_rows(data_dir: Path, rows: Iterable[list]) -> int:
     return added
 
 def download_range(data_dir: Path, start: dt.datetime, end: dt.datetime,
-                   timeout: float = 60.0, pause: float = 3.0,
+                   timeout: float = 60.0, pause: float = 15.0,
                    workers: int = 1) -> tuple[int, int]:
     """Download hourly archives concurrently, committing each batch in time order.
 
@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--until", type=parse_date, default=dt.datetime.now(UTC), help="UTC end; defaults to now")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--timeout", type=float, default=60.0)
-    parser.add_argument("--pause", type=float, default=3.0, help="delay after each hourly archive (default: 3s)")
+    parser.add_argument("--pause", type=float, default=15.0, help="delay after each hourly archive (default: 15s)")
     parser.add_argument("--workers", type=int, default=1, help="parallel hourly downloads (1-16; default: 1; increase cautiously)")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
